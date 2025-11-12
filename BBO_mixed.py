@@ -7,9 +7,6 @@
   lambda_linear = r / (N + 1)
   lambda_sinus = 0.5 * (1 - cos(pi * r / N))
 mu = 1 - lambda_mix
-
-Минимизация: fitness(x) = f(x), меньше означает лучше
-Комментарии на русском языке ASCII only
 """
 from __future__ import annotations
 from dataclasses import dataclass
