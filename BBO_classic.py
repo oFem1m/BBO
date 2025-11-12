@@ -18,8 +18,8 @@ from test_functions import sphere, rastrigin, ackley
 
 @dataclass
 class BBOConfig:
-    pop_size: int = 50  # N
-    dims: int = 10  # n
+    pop_size: int = 50
+    dims: int = 10
     bounds: Optional[Sequence[Tuple[float, float]]] = None
     max_generations: int = 200
     mutation_rate: float = 0.01
@@ -47,7 +47,6 @@ class ClassicBBO:
         self.high = np.array([b for _, b in self.cfg.bounds], dtype=float)
         self.span = self.high - self.low
 
-    # ---------------------------- core API ----------------------------
     def optimize(self) -> Dict[str, Any]:
         X = self._init_population()
         fitness = self._evaluate_population(X)
@@ -107,7 +106,6 @@ class ClassicBBO:
             "final_fitness": fitness.copy(),
         }
 
-    # ---------------------------- helpers ----------------------------
     def _init_population(self) -> np.ndarray:
         N, n = self.cfg.pop_size, self.cfg.dims
         X = self.low + self.rng.random((N, n)) * self.span

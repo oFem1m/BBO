@@ -24,7 +24,7 @@ class BBOConfig:
     dims: int = 10
     bounds: Optional[Sequence[Tuple[float, float]]] = None
     max_generations: int = 200
-    mutation_rate: float = 0.01  # per-feature
+    mutation_rate: float = 0.01
     elite_count: int = 2
     random_seed: Optional[int] = None
     forbid_self_donation: bool = True
@@ -68,7 +68,7 @@ class BBO_Sinusoidal:
 
             Z = X.copy()
             for k in range(self.cfg.elite_count, self.cfg.pop_size):
-                # частичная иммиграция по признакам
+
                 imm_flags = self.rng.random(self.cfg.dims) < mus_sorted[k]
                 if imm_flags.any():
                     for s in np.where(imm_flags)[0]:
@@ -77,7 +77,6 @@ class BBO_Sinusoidal:
                             j = self._roulette_select(donor_cdf)
                         Z[k, s] = X[j, s]
 
-                # мутация по признакам
                 mut_flags = self.rng.random(self.cfg.dims) < self.cfg.mutation_rate
                 if mut_flags.any():
                     Z[k, mut_flags] = self.low[mut_flags] + self.rng.random(mut_flags.sum()) * self.span[mut_flags]
@@ -85,7 +84,6 @@ class BBO_Sinusoidal:
             Z = self._clip(Z)
             fit_Z = self._evaluate_population(Z)
 
-            # элитарность
             if self.cfg.elite_count > 0:
                 elites_X = X[: self.cfg.elite_count]
                 elites_f = fitness[: self.cfg.elite_count]
@@ -104,7 +102,6 @@ class BBO_Sinusoidal:
             "final_fitness": fitness[order].copy(),
         }
 
-    # вспомогательные функции
     def _init_population(self) -> np.ndarray:
         return self.low + self.rng.random((self.cfg.pop_size, self.cfg.dims)) * self.span
 
@@ -123,7 +120,7 @@ class BBO_Sinusoidal:
 
     @staticmethod
     def _sinusoidal_migration_rates(N: int):
-        r = np.arange(1, N + 1, dtype=float)  # ранги от худшего к лучшему
+        r = np.arange(1, N + 1, dtype=float)
         lambdas = 0.5 * (1.0 - np.cos(np.pi * r / N))
         mus = 1.0 - lambdas
         return lambdas, mus
@@ -132,8 +129,6 @@ class BBO_Sinusoidal:
         u = self.rng.random()
         return int(np.searchsorted(cdf, u, side="left"))
 
-
-# basic test functions
 
 if __name__ == "__main__":
     n = 20

@@ -19,7 +19,6 @@
 """
 from __future__ import annotations
 import argparse
-import importlib
 import json
 import math
 import os
@@ -32,49 +31,11 @@ import numpy as np
 import matplotlib.pyplot as plt
 
 from test_functions import sphere, rastrigin, ackley
+from BBO_classic import BBOConfig as BBOConfigClassic, ClassicBBO
+from BBO_sinusoidal import BBOConfig as BBOConfigSin, BBO_Sinusoidal
+from BBO_mixed import BBOConfig as BBOConfigMixed, BBO_Mixed
+from PSO import PSOConfig, PSO
 
-
-def _try_import(module_names: List[str]):
-    err = None
-    for name in module_names:
-        try:
-            return importlib.import_module(name)
-        except Exception as e:
-            err = e
-    raise ImportError(f"Не удалось импортировать из вариантов {module_names}: {err}")
-
-
-def resolve_algorithms():
-    mods: Dict[str, Any] = {}
-
-    classic_mod = _try_import([
-        "classic_bbo_partial_immigration",
-        "BBO_classic", "bbo_classic", "classic_bbo"
-    ])
-    sinus_mod = _try_import(["bbo_sinusoidal_migration", "BBO_sinusoidal"])
-    mixed_mod = _try_import(["BBO_mixed", "bbo_mixed_migration"])
-    pso_mod = _try_import(["PSO", "pso"])
-
-    mods["classic"] = {
-        "Config": getattr(classic_mod, "BBOConfig"),
-        "Algo": getattr(classic_mod, "ClassicBBO"),
-    }
-    mods["sinusoidal"] = {
-        "Config": getattr(sinus_mod, "BBOConfig"),
-        "Algo": getattr(sinus_mod, "BBO_Sinusoidal"),
-    }
-    mods["mixed"] = {
-        "Config": getattr(mixed_mod, "BBOConfig"),
-        "Algo": getattr(mixed_mod, "BBO_Mixed"),
-    }
-    mods["pso"] = {
-        "Config": getattr(pso_mod, "PSOConfig"),
-        "Algo": getattr(pso_mod, "PSO"),
-    }
-    return mods
-
-
-# Бюджет -> число поколений
 
 def gens_from_budget(pop_or_swarm_size: int, budget: int) -> int:
     if budget is None or budget <= 0:
@@ -83,8 +44,6 @@ def gens_from_budget(pop_or_swarm_size: int, budget: int) -> int:
     return int(g)
 
 
-# Бенчмарк логика
-
 @dataclass
 class Problem:
     name: str
@@ -92,19 +51,16 @@ class Problem:
     dims: int
     bounds: Tuple[float, float]
     f_star: float
-    tol: float  # цель по точности для успеха
+    tol: float
 
 
 def default_problems() -> List[Problem]:
     probs: List[Problem] = []
-    # Sphere: tight target but reachable; same tol for different dims
     for d in [2, 10, 30, 50]:
         probs.append(Problem("Sphere", sphere, d, (-5.12, 5.12), 0.0, 1e-4))
-    # Rastrigin: looser target; scale with dim
     ras_tol = {2: 5e-2, 10: 1e-1, 30: 5e-1, 50: 1.0}
     for d in [2, 10, 30, 50]:
         probs.append(Problem("Rastrigin", rastrigin, d, (-5.12, 5.12), 0.0, ras_tol[d]))
-    # Ackley: moderate target; scale with dim
     ack_tol = {2: 5e-3, 10: 1e-2, 30: 5e-2, 50: 1e-1}
     for d in [2, 10, 30, 50]:
         probs.append(Problem("Ackley", ackley, d, (-32.768, 32.768), 0.0, ack_tol[d]))
@@ -116,11 +72,11 @@ class RunResult:
     best_f: float
     best_history: List[float]
     time_sec: float
-    reached_tol_gen: int  # -1 если не достигнута цель
-    reached_pso90_gen: int  # -1 если не достигнуто
+    reached_tol_gen: int
+    reached_pso90_gen: int
 
 
-def run_single(method_key: str, mods: Dict[str, Any], prob: Problem, seed: int,
+def run_single(method_key: str, prob: Problem, seed: int,
                gens: int, size: int, mutation: float, elites: int, mix_alpha: float) -> RunResult:
     low, high = prob.bounds
     bounds = [(low, high)] * prob.dims
@@ -128,28 +84,24 @@ def run_single(method_key: str, mods: Dict[str, Any], prob: Problem, seed: int,
     t0 = time.perf_counter()
 
     if method_key == "classic":
-        Config, Algo = mods["classic"]["Config"], mods["classic"]["Algo"]
-        cfg = Config(pop_size=size, dims=prob.dims, bounds=bounds,
-                     max_generations=gens, mutation_rate=mutation, elite_count=elites,
-                     random_seed=seed)
-        algo = Algo(cfg, objective=prob.func)
+        cfg = BBOConfigClassic(pop_size=size, dims=prob.dims, bounds=bounds,
+                               max_generations=gens, mutation_rate=mutation, elite_count=elites,
+                               random_seed=seed)
+        algo = ClassicBBO(cfg, objective=prob.func)
     elif method_key == "sinusoidal":
-        Config, Algo = mods["sinusoidal"]["Config"], mods["sinusoidal"]["Algo"]
-        cfg = Config(pop_size=size, dims=prob.dims, bounds=bounds,
-                     max_generations=gens, mutation_rate=mutation, elite_count=elites,
-                     random_seed=seed)
-        algo = Algo(cfg, objective=prob.func)
+        cfg = BBOConfigSin(pop_size=size, dims=prob.dims, bounds=bounds,
+                           max_generations=gens, mutation_rate=mutation, elite_count=elites,
+                           random_seed=seed)
+        algo = BBO_Sinusoidal(cfg, objective=prob.func)
     elif method_key == "mixed":
-        Config, Algo = mods["mixed"]["Config"], mods["mixed"]["Algo"]
-        cfg = Config(pop_size=size, dims=prob.dims, bounds=bounds,
-                     max_generations=gens, mutation_rate=mutation, elite_count=elites,
-                     random_seed=seed, mix_alpha=mix_alpha)
-        algo = Algo(cfg, objective=prob.func)
+        cfg = BBOConfigMixed(pop_size=size, dims=prob.dims, bounds=bounds,
+                             max_generations=gens, mutation_rate=mutation, elite_count=elites,
+                             random_seed=seed, mix_alpha=mix_alpha)
+        algo = BBO_Mixed(cfg, objective=prob.func)
     elif method_key == "pso":
-        Config, Algo = mods["pso"]["Config"], mods["pso"]["Algo"]
-        cfg = Config(swarm_size=size, dims=prob.dims, bounds=bounds,
-                     max_generations=gens, random_seed=seed)
-        algo = Algo(cfg, objective=prob.func)
+        cfg = PSOConfig(swarm_size=size, dims=prob.dims, bounds=bounds,
+                        max_generations=gens, random_seed=seed)
+        algo = PSO(cfg, objective=prob.func)
     else:
         raise ValueError(f"Неизвестный метод {method_key}")
 
@@ -159,18 +111,16 @@ def run_single(method_key: str, mods: Dict[str, Any], prob: Problem, seed: int,
     best_f = float(res["best_f"]) if "best_f" in res else float(np.min(res.get("final_fitness", [math.inf])))
     hist = [float(x) for x in res.get("history_best_f", [])]
 
-    # поколение достижения цели
     goal = prob.f_star + prob.tol
     reached_gen = -1
     for i, v in enumerate(hist):
         if v <= goal:
-            reached_gen = i  # i соответствует поколению
+            reached_gen = i
             break
 
-    return RunResult(best_f=best_f, best_history=hist, time_sec=(t1 - t0), reached_tol_gen=reached_gen, reached_pso90_gen=-1)
+    return RunResult(best_f=best_f, best_history=hist, time_sec=(t1 - t0), reached_tol_gen=reached_gen,
+                     reached_pso90_gen=-1)
 
-
-# Аналитика и визуализация
 
 def summarize_runs(runs: List[RunResult], f_star: float, tol: float) -> Dict[str, Any]:
     bests = [r.best_f for r in runs]
@@ -211,7 +161,6 @@ def summarize_to_pso90(runs: List[RunResult]) -> Dict[str, Any]:
 
 
 def aggregate_history(runs: List[RunResult], max_len: int) -> Dict[str, np.ndarray]:
-    # выравниваем истории по длине, дополняем последним значением
     arr = np.zeros((len(runs), max_len), dtype=float)
     for i, r in enumerate(runs):
         h = r.best_history
@@ -221,7 +170,7 @@ def aggregate_history(runs: List[RunResult], max_len: int) -> Dict[str, np.ndarr
         L = min(len(h), max_len)
         arr[i, :L] = h[:L]
         if L < max_len:
-            arr[i, L:] = h[L-1]
+            arr[i, L:] = h[L - 1]
     median = np.nanmedian(arr, axis=0)
     q1 = np.nanpercentile(arr, 25, axis=0)
     q3 = np.nanpercentile(arr, 75, axis=0)
@@ -235,7 +184,7 @@ def plot_convergence(plot_path: str, title: str, histories: Dict[str, List[RunRe
         med = agg["median"]
         q1 = agg["q1"]
         q3 = agg["q3"]
-        # для наглядности рисуем лог10(f - f*) где возможно
+
         y = np.clip(med - f_star, 1e-16, None)
         plt.plot(range(len(med)), np.log10(y), label=method)
         y1 = np.clip(q1 - f_star, 1e-16, None)
@@ -255,7 +204,8 @@ def main():
     parser = argparse.ArgumentParser(description="Бенчмарк BBO и PSO")
     parser.add_argument("--runs", type=int, default=10, help="число повторов")
     parser.add_argument("--gens", type=int, default=200, help="число поколений/итераций")
-    parser.add_argument("--fevals", type=int, default=0, help="общий бюджет оценок функции на задачу и метод; имеет приоритет над --gens")
+    parser.add_argument("--fevals", type=int, default=0,
+                        help="общий бюджет оценок функции на задачу и метод; имеет приоритет над --gens")
     parser.add_argument("--size", type=int, default=50, help="размер популяции/роя")
     parser.add_argument("--mutation", type=float, default=0.01, help="вероятность мутации для BBO")
     parser.add_argument("--elites", type=int, default=2, help="число элитных особей для BBO")
@@ -265,8 +215,6 @@ def main():
 
     os.makedirs(args.outdir, exist_ok=True)
 
-    mods = resolve_algorithms()
-
     problems = default_problems()
     methods = ["classic", "sinusoidal", "mixed", "pso"]
 
@@ -274,10 +222,9 @@ def main():
 
     for prob in problems:
         print(f"=== Problem {prob.name} d={prob.dims} ===")
-        # собираем результаты по методам
+
         per_method_runs: Dict[str, List[RunResult]] = {m: [] for m in methods}
 
-        # вычисляем число поколений из бюджета оценок, если задано
         eff_gens = args.gens
         if args.fevals and args.fevals > 0:
             g = gens_from_budget(args.size, args.fevals)
@@ -287,11 +234,10 @@ def main():
         for method in methods:
             for r in range(args.runs):
                 seed = 1000 * r + hash((prob.name, prob.dims, method)) % 1000
-                res = run_single(method, mods, prob, seed, eff_gens, args.size,
+                res = run_single(method, prob, seed, eff_gens, args.size,
                                  args.mutation, args.elites, args.mix_alpha)
                 per_method_runs[method].append(res)
 
-        # baseline по PSO: фиксируем планку как 110% от медианного лучшего значения PSO
         pso_bests = [r.best_f for r in per_method_runs.get("pso", [])]
         if pso_bests:
             pso_median_best = float(np.median(pso_bests))
@@ -305,7 +251,6 @@ def main():
                                 r.reached_pso90_gen = i
                                 break
 
-        # сводка и сохранение
         key = f"{prob.name}_d{prob.dims}"
         all_summary[key] = {}
         for method in methods:
@@ -314,7 +259,6 @@ def main():
             s = {**summ_base, **summ_pso}
             all_summary[key][method] = s
 
-        # сохраняем CSV по лучшим значениям
         csv_path = os.path.join(args.outdir, f"{key}_bests.csv")
         with open(csv_path, "w", encoding="utf-8") as f:
             header = ["method"] + [f"run{i}" for i in range(args.runs)]
@@ -323,30 +267,28 @@ def main():
                 row = [m] + [f"{x.best_f:.6e}" for x in per_method_runs[m]]
                 f.write(",".join(row) + "\n")
 
-        # сохраняем CSV с поколениями достижения pso90
         csv_pso_path = os.path.join(args.outdir, f"{key}_pso90.csv")
         with open(csv_pso_path, "w", encoding="utf-8") as f:
             header = ["method"] + [f"run{i}" for i in range(args.runs)]
             f.write(",".join(header) + "\n")
             for m in methods:
-                row = [m] + [str(r.reached_pso90_gen if r.reached_pso90_gen is not None else -1) for r in per_method_runs[m]]
+                row = [m] + [str(r.reached_pso90_gen if r.reached_pso90_gen is not None else -1) for r in
+                             per_method_runs[m]]
                 f.write(",".join(row) + "\n")
 
-        # график сходимости по медиане с IQR
         plot_path = os.path.join(args.outdir, f"{key}_convergence.png")
         plot_convergence(plot_path, f"{prob.name} d={prob.dims}", per_method_runs, eff_gens, prob.f_star)
 
-    # сохраняем JSON со сводной статистикой
     json_path = os.path.join(args.outdir, "summary.json")
     with open(json_path, "w", encoding="utf-8") as f:
         json.dump(all_summary, f, ensure_ascii=False, indent=2)
 
-    # выводим краткую сводку в консоль
     print("\n=== SUMMARY ===")
     for key, methods_dict in all_summary.items():
         print(key)
         for m, summ in methods_dict.items():
-            print(f"  {m}: mean_best={summ['mean_best']:.3e}, time_med={summ['time_median']:.3f}s, success={summ['success_rate']:.2f}, pso90_rate={summ['reached_pso90_rate']:.2f}")
+            print(
+                f"  {m}: mean_best={summ['mean_best']:.3e}, time_med={summ['time_median']:.3f}s, success={summ['success_rate']:.2f}, pso90_rate={summ['reached_pso90_rate']:.2f}")
 
 
 if __name__ == "__main__":
