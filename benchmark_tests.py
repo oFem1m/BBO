@@ -3,7 +3,7 @@
 - Классический BBO на основе частичной иммиграции
 - BBO с синусоидальной миграцией
 - BBO со смешанной миграцией
-- Метод роя частиц PSO (gbest)
+- Метод роя частиц PSO
 
 Цели тестов:
 - Сравнить точность (лучшее найденное значение)
@@ -14,10 +14,8 @@
 Дополнительно:
 - Равный бюджет оценок функции (--fevals) как альтернатива фиксированным поколениям
 - Порог pso90: поколение, когда метод достигает уровня 110% от медианного лучшего значения PSO
-- Более реалистичные пороги успеха tol по задачам и размерностям
 
 Файл сохраняет результаты в CSV и рисует графики сходимости.
-Комментарии только в ASCII.
 """
 from __future__ import annotations
 import argparse
@@ -33,13 +31,8 @@ from typing import Callable, Dict, List, Tuple, Any
 import numpy as np
 import matplotlib.pyplot as plt
 
-# тестовые функции вынесены в отдельный файл
 from test_functions import sphere, rastrigin, ackley
 
-
-# -------------------------------
-# Утилиты динамического импорта
-# -------------------------------
 
 def _try_import(module_names: List[str]):
     err = None
@@ -52,13 +45,10 @@ def _try_import(module_names: List[str]):
 
 
 def resolve_algorithms():
-    """Пытаемся гибко импортировать классы и конфиги из возможных модулей.
-    Это позволяет использовать разные имена файлов в проекте.
-    """
     mods: Dict[str, Any] = {}
 
     classic_mod = _try_import([
-        "classic_bbo_partial_immigration",  # имя, созданное в этом проекте
+        "classic_bbo_partial_immigration",
         "BBO_classic", "bbo_classic", "classic_bbo"
     ])
     sinus_mod = _try_import(["bbo_sinusoidal_migration", "BBO_sinusoidal"])
@@ -84,22 +74,16 @@ def resolve_algorithms():
     return mods
 
 
-# -------------------------------
 # Бюджет -> число поколений
-# -------------------------------
 
 def gens_from_budget(pop_or_swarm_size: int, budget: int) -> int:
-    # one full evaluation per individual each generation; plus one initial evaluation
-    # ensure at least 1 generation
     if budget is None or budget <= 0:
         return None
     g = max(1, budget // pop_or_swarm_size - 1)
     return int(g)
 
 
-# -------------------------------
 # Бенчмарк логика
-# -------------------------------
 
 @dataclass
 class Problem:
@@ -186,9 +170,7 @@ def run_single(method_key: str, mods: Dict[str, Any], prob: Problem, seed: int,
     return RunResult(best_f=best_f, best_history=hist, time_sec=(t1 - t0), reached_tol_gen=reached_gen, reached_pso90_gen=-1)
 
 
-# -------------------------------
 # Аналитика и визуализация
-# -------------------------------
 
 def summarize_runs(runs: List[RunResult], f_star: float, tol: float) -> Dict[str, Any]:
     bests = [r.best_f for r in runs]
@@ -268,10 +250,6 @@ def plot_convergence(plot_path: str, title: str, histories: Dict[str, List[RunRe
     plt.savefig(plot_path, dpi=150)
     plt.close()
 
-
-# -------------------------------
-# Главная функция
-# -------------------------------
 
 def main():
     parser = argparse.ArgumentParser(description="Бенчмарк BBO и PSO")
