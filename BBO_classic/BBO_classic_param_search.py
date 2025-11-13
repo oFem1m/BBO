@@ -8,7 +8,16 @@
 - сохраняем результаты в CSV и печатаем лучшую конфигурацию для каждой задачи
 
 Запуск:
-python bbo_classic_param_search.py --runs 10 --gens 200 --outdir results_bbo_classic
+
+    python bbo_classic_param_search.py --runs 10 --gens 200 --outdir results_bbo_classic
+
+Для быстрого теста:
+
+    FAST_TEST=1 python bbo_classic_param_search.py
+
+С параллелизмом:
+
+    python bbo_classic_param_search.py --runs 10 --gens 200 --workers 4
 """
 
 from __future__ import annotations
@@ -18,9 +27,10 @@ import csv
 import os
 import time
 from dataclasses import dataclass
-from typing import Callable, List, Sequence, Tuple
+from typing import Callable, List, Sequence, Tuple, Dict
 
 import numpy as np
+from concurrent.futures import ProcessPoolExecutor, as_completed
 
 from test_functions import sphere, rastrigin, ackley, bukin6
 
@@ -43,7 +53,6 @@ class Problem:
 
 
 def make_problems(fast: bool = False) -> List[Problem]:
-    """Формируем список задач (как в benchmark_tests.default_problems)."""
     problems: List[Problem] = []
 
     if fast:
@@ -66,10 +75,6 @@ def make_problems(fast: bool = False) -> List[Problem]:
 
 
 def get_param_grid(fast: bool = False):
-    """Возвращает сетку параметров для перебора.
-
-    При fast=True используем более маленькую сетку для отладки.
-    """
     if fast:
         pop_sizes = [30]
         mutation_rates = [0.005, 0.01]
@@ -98,78 +103,149 @@ class ConfigResult:
     mean_time_sec: float
 
 
+def _evaluate_config_for_problem(args) -> ConfigResult:
+    (
+        prob,
+        max_generations,
+        runs,
+        base_seed,
+        pop_size,
+        mutation_rate,
+        elite_count,
+    ) = args
+
+    best_values: List[float] = []
+    times: List[float] = []
+
+    for run_idx in range(runs):
+        seed = base_seed + run_idx
+        cfg = BBOConfig(
+            pop_size=pop_size,
+            dims=prob.dims,
+            bounds=prob.bounds,
+            max_generations=max_generations,
+            mutation_rate=mutation_rate,
+            elite_count=elite_count,
+            random_seed=seed,
+            forbid_self_donation=True,
+        )
+
+        algo = ClassicBBO(cfg, objective=prob.func)
+
+        t0 = time.perf_counter()
+        res = algo.optimize()
+        t1 = time.perf_counter()
+
+        best_f = float(res.get("best_f", np.min(res.get("final_fitness"))))
+        best_values.append(best_f)
+        times.append(t1 - t0)
+
+    best_values_arr = np.array(best_values, dtype=float)
+    times_arr = np.array(times, dtype=float)
+
+    return ConfigResult(
+        problem_id=prob.id,
+        pop_size=pop_size,
+        mutation_rate=mutation_rate,
+        elite_count=elite_count,
+        max_generations=max_generations,
+        runs=runs,
+        mean_best=float(best_values_arr.mean()),
+        std_best=float(best_values_arr.std(ddof=1)) if runs > 1 else 0.0,
+        median_best=float(np.median(best_values_arr)),
+        min_best=float(best_values_arr.min()),
+        max_best=float(best_values_arr.max()),
+        mean_time_sec=float(times_arr.mean()),
+    )
+
+
 def run_experiments_for_problem(
         prob: Problem,
         max_generations: int,
         runs: int,
         base_seed: int,
         fast: bool,
+        workers: int = 1,
 ) -> List[ConfigResult]:
     pop_sizes, mutation_rates, elite_counts = get_param_grid(fast)
     results: List[ConfigResult] = []
 
     print(f"\n--- Problem {prob.id} ---")
 
-    total_combos = len(pop_sizes) * len(mutation_rates) * len(elite_counts)
-    combo_index = 0
-
+    param_combos: List[Tuple[int, float, int]] = []
     for pop_size in pop_sizes:
         for mutation_rate in mutation_rates:
             for elite_count in elite_counts:
                 if elite_count >= pop_size:
                     continue
+                param_combos.append((pop_size, mutation_rate, elite_count))
 
-                combo_index += 1
+    total_combos = len(param_combos)
+    print(f"  Всего комбинаций параметров: {total_combos}")
+
+    if workers <= 1:
+        combo_index = 0
+        for pop_size, mutation_rate, elite_count in param_combos:
+            combo_index += 1
+            print(
+                f"  [{combo_index:3d}/{total_combos:3d}] "
+                f"pop={pop_size:3d}, mut={mutation_rate:.4f}, elites={elite_count}",
+                flush=True,
+            )
+
+            cfg_args = (
+                prob,
+                max_generations,
+                runs,
+                base_seed,
+                pop_size,
+                mutation_rate,
+                elite_count,
+            )
+            result = _evaluate_config_for_problem(cfg_args)
+            results.append(result)
+
+        return results
+
+    print(f"  Используем параллелизм: workers={workers}")
+    combo_index = 0
+
+    tasks = []
+    for pop_size, mutation_rate, elite_count in param_combos:
+        args_tuple = (
+            prob,
+            max_generations,
+            runs,
+            base_seed,
+            pop_size,
+            mutation_rate,
+            elite_count,
+        )
+        tasks.append((args_tuple, (pop_size, mutation_rate, elite_count)))
+
+    with ProcessPoolExecutor(max_workers=workers) as executor:
+        future_to_params: Dict = {}
+        for i, (cfg_args, (pop_size, mutation_rate, elite_count)) in enumerate(tasks, start=1):
+            future = executor.submit(_evaluate_config_for_problem, cfg_args)
+            future_to_params[future] = (i, pop_size, mutation_rate, elite_count)
+
+        for future in as_completed(future_to_params):
+            idx, pop_size, mutation_rate, elite_count = future_to_params[future]
+            try:
+                result = future.result()
+                results.append(result)
                 print(
-                    f"  [{combo_index:3d}/{total_combos:3d}] "
+                    f"  [{idx:3d}/{total_combos:3d}] "
                     f"pop={pop_size:3d}, mut={mutation_rate:.4f}, elites={elite_count}",
                     flush=True,
                 )
+            except Exception as e:
 
-                best_values: List[float] = []
-                times: List[float] = []
-
-                for run_idx in range(runs):
-                    seed = base_seed + run_idx
-                    cfg = BBOConfig(
-                        pop_size=pop_size,
-                        dims=prob.dims,
-                        bounds=prob.bounds,
-                        max_generations=max_generations,
-                        mutation_rate=mutation_rate,
-                        elite_count=elite_count,
-                        random_seed=seed,
-                        forbid_self_donation=True,
-                    )
-
-                    algo = ClassicBBO(cfg, objective=prob.func)
-
-                    t0 = time.perf_counter()
-                    res = algo.optimize()
-                    t1 = time.perf_counter()
-
-                    best_f = float(res.get("best_f", np.min(res.get("final_fitness"))))
-                    best_values.append(best_f)
-                    times.append(t1 - t0)
-
-                best_values_arr = np.array(best_values, dtype=float)
-                times_arr = np.array(times, dtype=float)
-
-                result = ConfigResult(
-                    problem_id=prob.id,
-                    pop_size=pop_size,
-                    mutation_rate=mutation_rate,
-                    elite_count=elite_count,
-                    max_generations=max_generations,
-                    runs=runs,
-                    mean_best=float(best_values_arr.mean()),
-                    std_best=float(best_values_arr.std(ddof=1)) if runs > 1 else 0.0,
-                    median_best=float(np.median(best_values_arr)),
-                    min_best=float(best_values_arr.min()),
-                    max_best=float(best_values_arr.max()),
-                    mean_time_sec=float(times_arr.mean()),
+                print(
+                    f"  [ERROR] combo {idx}/{total_combos} "
+                    f"pop={pop_size}, mut={mutation_rate}, elites={elite_count}: {e}",
+                    flush=True,
                 )
-                results.append(result)
 
     return results
 
@@ -178,7 +254,7 @@ def choose_best_configs(results: List[ConfigResult]) -> List[ConfigResult]:
     """Для каждой задачи выбираем конфигурацию с минимальным mean_best.
     При равенстве – с меньшим средним временем.
     """
-    best_by_problem = {}
+    best_by_problem: Dict[str, ConfigResult] = {}
     for res in results:
         key = res.problem_id
         current = best_by_problem.get(key)
@@ -241,6 +317,12 @@ def main():
         default=42,
         help="Базовый random_seed (к нему добавляется номер прогона)",
     )
+    parser.add_argument(
+        "--workers",
+        type=int,
+        default=1,
+        help="Число процессов для параллельного запуска (1 = без параллелизма)",
+    )
     args = parser.parse_args()
 
     fast = bool(int(os.environ.get("FAST_TEST", "0")))
@@ -258,6 +340,7 @@ def main():
             runs=args.runs,
             base_seed=args.seed,
             fast=fast,
+            workers=args.workers,
         )
         all_results.extend(prob_results)
 
