@@ -28,14 +28,14 @@ from typing import Callable, Dict, List, Tuple, Any
 import numpy as np
 import matplotlib.pyplot as plt
 
-from test_functions import sphere, rastrigin, ackley
+from test_functions import sphere, rastrigin, ackley, bukin6
 from BBO_classic import BBOConfig as BBOConfigClassic, ClassicBBO
 from BBO_sinusoidal import BBOConfig as BBOConfigSin, BBO_Sinusoidal
 from BBO_mixed import BBOConfig as BBOConfigMixed, BBO_Mixed
 from PSO import PSOConfig, PSO
 
 
-def gens_from_budget(pop_or_swarm_size: int, budget: int) -> int:
+def gens_from_budget(pop_or_swarm_size: int, budget: int) -> int | None:
     if budget is None or budget <= 0:
         return None
     g = max(1, budget // pop_or_swarm_size - 1)
@@ -47,7 +47,7 @@ class Problem:
     name: str
     func: Callable[[np.ndarray], np.ndarray]
     dims: int
-    bounds: Tuple[float, float]
+    bounds: Any
     f_star: float
     tol: float
 
@@ -62,6 +62,9 @@ def default_problems() -> List[Problem]:
     ack_tol = {2: 5e-3, 10: 1e-2, 30: 5e-2, 50: 1e-1}
     for d in [2, 10, 30, 50]:
         probs.append(Problem("Ackley", ackley, d, (-32.768, 32.768), 0.0, ack_tol[d]))
+
+    probs.append(Problem("Bukin6", bukin6, 2, [(-15.0, -5.0), (-3.0, 3.0)], 0.0, 1e-3))
+
     return probs
 
 
@@ -76,8 +79,11 @@ class RunResult:
 
 def run_single(method_key: str, prob: Problem, seed: int,
                gens: int, size: int, mutation: float, elites: int, mix_alpha: float) -> RunResult:
-    low, high = prob.bounds
-    bounds = [(low, high)] * prob.dims
+    if isinstance(prob.bounds, (list, tuple)) and prob.bounds and isinstance(prob.bounds[0], (list, tuple)):
+        bounds = list(prob.bounds)
+    else:
+        low, high = prob.bounds
+        bounds = [(low, high)] * prob.dims
 
     t0 = time.perf_counter()
 
