@@ -50,7 +50,6 @@ class Problem:
 
 
 def make_problems(fast: bool = False) -> List[Problem]:
-    """Формируем список задач (как в benchmark_tests.default_problems)."""
     problems: List[Problem] = []
 
     if fast:
@@ -73,10 +72,6 @@ def make_problems(fast: bool = False) -> List[Problem]:
 
 
 def get_param_grid(fast: bool = False):
-    """Возвращает сетку параметров для перебора.
-
-    При fast=True используем более маленькую сетку для отладки.
-    """
     if fast:
         pop_sizes = [30]
         mutation_rates = [0.005, 0.01]
@@ -106,10 +101,6 @@ class ConfigResult:
 
 
 def _evaluate_config_for_problem(args) -> ConfigResult:
-    """Запуск BBO_Sinusoidal для одной задачи и одного набора параметров.
-
-    Отдельная функция нужна, чтобы её можно было передавать в ProcessPoolExecutor.
-    """
     (
         prob,
         max_generations,
@@ -255,9 +246,6 @@ def run_experiments_for_problem(
 
 
 def choose_best_configs(results: List[ConfigResult]) -> List[ConfigResult]:
-    """Для каждой задачи выбираем конфигурацию с минимальным mean_best.
-    При равенстве – с меньшим средним временем.
-    """
     best_by_problem: Dict[str, ConfigResult] = {}
     for res in results:
         key = res.problem_id
