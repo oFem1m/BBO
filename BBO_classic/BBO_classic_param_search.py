@@ -312,6 +312,12 @@ def main():
     parser.add_argument("--gens", type=int, default=200, help="Число поколений (max_generations)")
     parser.add_argument("--outdir", type=str, default="results_bbo_classic", help="Папка для сохранения CSV")
     parser.add_argument(
+        "--bestfile",
+        type=str,
+        default="bbo_classic_best_params.txt",
+        help="Имя текстового файла для сохранения лучших конфигураций (относительно --outdir)",
+    )
+    parser.add_argument(
         "--seed",
         type=int,
         default=42,
@@ -362,6 +368,24 @@ def main():
             f"median_best={cfg.median_best:.3e}, "
             f"time={cfg.mean_time_sec:.3f} s"
         )
+
+    best_path = os.path.join(args.outdir, args.bestfile)
+    with open(best_path, "w", encoding="utf-8") as f:
+        f.write("=== Лучшие конфигурации по задачам (по mean_best) ===\n")
+        for cfg in sorted(best_configs, key=lambda c: c.problem_id):
+            line = (
+                f"{cfg.problem_id:15s} | "
+                f"pop={cfg.pop_size:3d}, "
+                f"mut={cfg.mutation_rate:.4f}, "
+                f"elites={cfg.elite_count:2d}, "
+                f"gens={cfg.max_generations:4d} | "
+                f"mean_best={cfg.mean_best:.3e}, "
+                f"median_best={cfg.median_best:.3e}, "
+                f"time={cfg.mean_time_sec:.3f} s\n"
+            )
+            f.write(line)
+
+    print(f"\nЛучшие конфигурации сохранены в: {best_path}")
 
 
 if __name__ == "__main__":
