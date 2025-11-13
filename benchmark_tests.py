@@ -77,8 +77,76 @@ class RunResult:
     reached_pso90_gen: int
 
 
+BEST_BBO_CLASSIC_PARAMS = {
+    ("Sphere", 2): (80, 0.0200, 2),
+    ("Sphere", 10): (80, 0.0200, 1),
+    ("Sphere", 30): (80, 0.0100, 3),
+    ("Sphere", 50): (80, 0.0050, 1),
+    ("Rastrigin", 2): (80, 0.0200, 3),
+    ("Rastrigin", 10): (80, 0.0200, 2),
+    ("Rastrigin", 30): (80, 0.0100, 3),
+    ("Rastrigin", 50): (80, 0.0100, 3),
+    ("Ackley", 2): (80, 0.0200, 2),
+    ("Ackley", 10): (80, 0.0200, 1),
+    ("Ackley", 30): (80, 0.0100, 2),
+    ("Ackley", 50): (80, 0.0100, 3),
+    ("Bukin6", 2): (80, 0.0200, 3),
+}
+
+BEST_BBO_SINUS_PARAMS = {
+    ("Sphere", 2): (80, 0.0200, 1),
+    ("Sphere", 10): (80, 0.0200, 2),
+    ("Sphere", 30): (80, 0.0200, 3),
+    ("Sphere", 50): (80, 0.0100, 3),
+    ("Rastrigin", 2): (80, 0.0200, 1),
+    ("Rastrigin", 10): (80, 0.0200, 2),
+    ("Rastrigin", 30): (80, 0.0200, 2),
+    ("Rastrigin", 50): (80, 0.0100, 3),
+    ("Ackley", 2): (80, 0.0200, 1),
+    ("Ackley", 10): (80, 0.0200, 2),
+    ("Ackley", 30): (80, 0.0100, 1),
+    ("Ackley", 50): (80, 0.0100, 2),
+    ("Bukin6", 2): (80, 0.0200, 1),
+}
+
+BEST_BBO_MIXED_PARAMS = {
+    ("Sphere", 2): (80, 0.0200, 1, 0.00),
+    ("Sphere", 10): (80, 0.0200, 2, 0.50),
+    ("Sphere", 30): (80, 0.0200, 3, 0.00),
+    ("Sphere", 50): (80, 0.0100, 3, 0.25),
+    ("Rastrigin", 2): (80, 0.0200, 1, 0.75),
+    ("Rastrigin", 10): (80, 0.0200, 2, 0.50),
+    ("Rastrigin", 30): (80, 0.0200, 2, 0.00),
+    ("Rastrigin", 50): (80, 0.0100, 3, 0.00),
+    ("Ackley", 2): (80, 0.0200, 1, 0.75),
+    ("Ackley", 10): (80, 0.0200, 2, 0.50),
+    ("Ackley", 30): (80, 0.0100, 1, 0.25),
+    ("Ackley", 50): (80, 0.0100, 2, 0.00),
+    ("Bukin6", 2): (80, 0.0200, 3, 1.00),
+}
+
+BEST_PSO_PARAMS = {
+    ("Sphere", 2): (30, 1.50, 2.50, 0.30),
+    ("Sphere", 10): (30, 1.50, 1.50, 0.30),
+    ("Sphere", 30): (80, 2.00, 1.50, 0.10),
+    ("Sphere", 50): (80, 2.00, 1.50, 0.10),
+    ("Rastrigin", 2): (50, 2.50, 1.50, 0.20),
+    ("Rastrigin", 10): (80, 2.50, 1.50, 0.20),
+    ("Rastrigin", 30): (80, 2.00, 1.50, 0.10),
+    ("Rastrigin", 50): (80, 1.50, 2.00, 0.10),
+    ("Ackley", 2): (50, 1.50, 1.50, 0.10),
+    ("Ackley", 10): (80, 1.50, 1.50, 0.10),
+    ("Ackley", 30): (80, 2.00, 1.50, 0.10),
+    ("Ackley", 50): (80, 2.00, 1.50, 0.10),
+    ("Bukin6", 2): (50, 1.50, 2.00, 0.10),
+}
+
+
 def run_single(method_key: str, prob: Problem, seed: int,
-               gens: int, size: int, mutation: float, elites: int, mix_alpha: float) -> RunResult:
+               gens: int, size: int, mutation: float, elites: int, mix_alpha: float,
+               pso_c1: float | None = None,
+               pso_c2: float | None = None,
+               pso_vmax_frac: float | None = None) -> RunResult:
     if isinstance(prob.bounds, (list, tuple)) and prob.bounds and isinstance(prob.bounds[0], (list, tuple)):
         bounds = list(prob.bounds)
     else:
@@ -103,8 +171,19 @@ def run_single(method_key: str, prob: Problem, seed: int,
                              random_seed=seed, mix_alpha=mix_alpha)
         algo = BBO_Mixed(cfg, objective=prob.func)
     elif method_key == "pso":
-        cfg = PSOConfig(swarm_size=size, dims=prob.dims, bounds=bounds,
-                        max_generations=gens, random_seed=seed)
+        c1 = pso_c1 if pso_c1 is not None else 2.0
+        c2 = pso_c2 if pso_c2 is not None else 2.0
+        vmax_frac = pso_vmax_frac if pso_vmax_frac is not None else 0.2
+        cfg = PSOConfig(
+            swarm_size=size,
+            dims=prob.dims,
+            bounds=bounds,
+            max_generations=gens,
+            c1=c1,
+            c2=c2,
+            vmax_frac=vmax_frac,
+            random_seed=seed,
+        )
         algo = PSO(cfg, objective=prob.func)
     else:
         raise ValueError(f"Неизвестный метод {method_key}")
@@ -229,17 +308,55 @@ def main():
 
         per_method_runs: Dict[str, List[RunResult]] = {m: [] for m in methods}
 
-        eff_gens = args.gens
-        if args.fevals and args.fevals > 0:
-            g = gens_from_budget(args.size, args.fevals)
-            if g is not None:
-                eff_gens = g
-
         for method in methods:
+            key_pd = (prob.name, prob.dims)
+
+            size = args.size
+            mutation = args.mutation
+            elites = args.elites
+            mix_alpha = args.mix_alpha
+            pso_c1 = None
+            pso_c2 = None
+            pso_vmax_frac = None
+
+            if method == "classic":
+                params = BEST_BBO_CLASSIC_PARAMS.get(key_pd)
+                if params is not None:
+                    size, mutation, elites = params
+            elif method == "sinusoidal":
+                params = BEST_BBO_SINUS_PARAMS.get(key_pd)
+                if params is not None:
+                    size, mutation, elites = params
+            elif method == "mixed":
+                params = BEST_BBO_MIXED_PARAMS.get(key_pd)
+                if params is not None:
+                    size, mutation, elites, mix_alpha = params
+            elif method == "pso":
+                params = BEST_PSO_PARAMS.get(key_pd)
+                if params is not None:
+                    size, pso_c1, pso_c2, pso_vmax_frac = params
+
+            eff_gens = args.gens
+            if args.fevals and args.fevals > 0:
+                g = gens_from_budget(size, args.fevals)
+                if g is not None:
+                    eff_gens = g
+
             for r in range(args.runs):
                 seed = 1000 * r + hash((prob.name, prob.dims, method)) % 1000
-                res = run_single(method, prob, seed, eff_gens, args.size,
-                                 args.mutation, args.elites, args.mix_alpha)
+                res = run_single(
+                    method,
+                    prob,
+                    seed,
+                    eff_gens,
+                    size,
+                    mutation,
+                    elites,
+                    mix_alpha,
+                    pso_c1,
+                    pso_c2,
+                    pso_vmax_frac,
+                )
                 per_method_runs[method].append(res)
 
         pso_bests = [r.best_f for r in per_method_runs.get("pso", [])]
