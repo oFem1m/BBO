@@ -23,16 +23,16 @@ import os
 import statistics as stats
 import time
 from dataclasses import dataclass
-from typing import Callable, Dict, List, Tuple, Any
+from typing import Callable, Dict, List, Any
 
 import numpy as np
 import matplotlib.pyplot as plt
 
 from test_functions import sphere, rastrigin, ackley, bukin6
-from BBO_classic import BBOConfig as BBOConfigClassic, ClassicBBO
-from BBO_sinusoidal import BBOConfig as BBOConfigSin, BBO_Sinusoidal
-from BBO_mixed import BBOConfig as BBOConfigMixed, BBO_Mixed
-from PSO import PSOConfig, PSO
+from BBO_classic.BBO_classic import BBOConfig as BBOConfigClassic, ClassicBBO
+from BBO_sinusoidal.BBO_sinusoidal import BBOConfig as BBOConfigSin, BBO_Sinusoidal
+from BBO_mixed.BBO_mixed import BBOConfig as BBOConfigMixed, BBO_Mixed
+from PSO.PSO import PSOConfig, PSO
 
 
 def gens_from_budget(pop_or_swarm_size: int, budget: int) -> int | None:
