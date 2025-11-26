@@ -1,5 +1,41 @@
+"""
+Визуализация сходимости методов BBO/PSO на тестовых функциях в виде GIF.
+
+Для выбранной размерности d (2, 10, 30, 50) строятся GIF-анимации
+для методов:
+  - classic       (ClassicBBO)
+  - sinusoidal    (BBO_Sinusoidal)
+  - mixed         (BBO_Mixed)
+  - pso           (PSO)
+
+и функций:
+  - Sphere
+  - Rastrigin
+  - Ackley
+  - Bukin6 (только для d = 2)
+
+Всего:
+  - d = 2  ->  4 функции × 4 метода = 16 GIF
+  - d = 10/30/50 -> 3 функции × 4 метода = 12 GIF
+
+Каждый GIF показывает:
+  - фон: контурный график функции по первым двум координатам
+         (для d > 2 остальные координаты считаются равными 0)
+  - точки популяции/роя, выделена лучшая точка
+
+Используются оптимальные параметры, полученные ранее и сохранённые
+в benchmark_tests.py (BEST_BBO_*_PARAMS, BEST_PSO_PARAMS).
+
+Примеры запуска:
+  python gifs.py --dims 2
+
+  для d=10 (12 GIF), 80 поколений, результаты в папке gifs
+  python gifs.py --dims 10 --gens 80 --outdir my_gifs
+"""
+
 from __future__ import annotations
 
+import argparse
 import io
 import os
 from dataclasses import dataclass
@@ -27,51 +63,59 @@ from benchmark_tests import (
 
 
 @dataclass
-class Problem2D:
+class ProblemND:
     name: str
     func: Callable[[np.ndarray], np.ndarray]
+    dims: int
     bounds: Any
 
 
-def get_problems_2d() -> List[Problem2D]:
-    probs: List[Problem2D] = []
+def get_problems_for_dims(d: int) -> List[ProblemND]:
+    probs: List[ProblemND] = []
 
-    probs.append(Problem2D("Sphere", sphere, (-5.12, 5.12)))
-    probs.append(Problem2D("Rastrigin", rastrigin, (-5.12, 5.12)))
-    probs.append(Problem2D("Ackley", ackley, (-32.768, 32.768)))
-    probs.append(Problem2D("Bukin6", bukin6, [(-15.0, -5.0), (-3.0, 3.0)]))
+    if d in (2, 10, 30, 50):
+        probs.append(ProblemND("Sphere", sphere, d, (-5.12, 5.12)))
+        probs.append(ProblemND("Rastrigin", rastrigin, d, (-5.12, 5.12)))
+        probs.append(ProblemND("Ackley", ackley, d, (-32.768, 32.768)))
+        if d == 2:
+            probs.append(ProblemND("Bukin6", bukin6, 2, [(-15.0, -5.0), (-3.0, 3.0)]))
+    else:
+        raise ValueError(f"Неподдерживаемая размерность d={d}. Ожидается одна из {{2,10,30,50}}.")
+
     return probs
 
 
-def make_bounds_list(bounds, dims: int = 2):
+def make_bounds_list(bounds: Any, dims: int) -> List[Tuple[float, float]]:
     if isinstance(bounds, (list, tuple)) and bounds and isinstance(bounds[0], (list, tuple)):
         return list(bounds)
     low, high = bounds
     return [(low, high)] * dims
 
 
-def extract_positions(result: Dict[str, Any]) -> np.ndarray | None:
+def extract_positions(result: Dict[str, Any], dims: int) -> np.ndarray | None:
     if "final_positions" in result:
         arr = np.asarray(result["final_positions"], dtype=float)
-        if arr.ndim == 2 and arr.shape[1] == 2:
-            return arr
+        if arr.ndim == 2 and arr.shape[1] == dims:
+            return arr[:, :2]
 
     candidate_keys = ["final_population", "population", "habitats", "X"]
     for key in candidate_keys:
         if key in result:
             arr = np.asarray(result[key], dtype=float)
-            if arr.ndim == 2 and arr.shape[1] == 2:
-                return arr
+            if arr.ndim == 2 and arr.shape[1] == dims:
+                return arr[:, :2]
 
     if "best_x" in result:
         bx = np.asarray(result["best_x"], dtype=float).reshape(1, -1)
-        if bx.shape[1] == 2:
-            return bx
+        if bx.shape[1] == dims:
+            return bx[:, :2]
 
     return None
 
 
-def make_background_contour(prob: Problem2D, grid_n: int = 200):
+def make_background_contour(prob: ProblemND, grid_n: int = 200):
+    dims = prob.dims
+
     if isinstance(prob.bounds, list):
         (lx, hx), (ly, hy) = prob.bounds
     else:
@@ -82,24 +126,30 @@ def make_background_contour(prob: Problem2D, grid_n: int = 200):
     xs = np.linspace(lx, hx, grid_n)
     ys = np.linspace(ly, hy, grid_n)
     Xg, Yg = np.meshgrid(xs, ys)
-    pts = np.stack([Xg.ravel(), Yg.ravel()], axis=1)
+
+    pts = np.zeros((Xg.size, dims), dtype=float)
+    pts[:, 0] = Xg.ravel()
+    pts[:, 1] = Yg.ravel()
     Z = prob.func(pts)
     Z = np.asarray(Z, dtype=float).reshape(Xg.shape)
     return xs, ys, Xg, Yg, Z
 
 
-def plot_frame(prob: Problem2D,
-               method_name: str,
+def plot_frame(prob: ProblemND,
+               method_title: str,
                gen: int,
                xs, ys, Xg, Yg, Z,
-               positions: np.ndarray) -> np.ndarray:
+               positions: np.ndarray | None) -> np.ndarray:
     fig, ax = plt.subplots(figsize=(5, 4))
 
     cs = ax.contourf(Xg, Yg, Z, levels=30, cmap="viridis")
     ax.contour(Xg, Yg, Z, levels=15, colors="k", alpha=0.2, linewidths=0.3)
 
     if positions is not None and len(positions) > 0:
-        vals = prob.func(positions)
+        dims = prob.dims
+        pts_full = np.zeros((positions.shape[0], dims), dtype=float)
+        pts_full[:, 0:2] = positions[:, 0:2]
+        vals = prob.func(pts_full)
         vals = np.asarray(vals, dtype=float)
         best_idx = int(np.argmin(vals))
 
@@ -108,7 +158,7 @@ def plot_frame(prob: Problem2D,
         ax.scatter(positions[best_idx, 0], positions[best_idx, 1],
                    s=60, c="red", marker="*", edgecolors="black", label="best")
 
-    ax.set_title(f"{method_name} on {prob.name} (d=2), gen={gen}")
+    ax.set_title(f"{method_title} on {prob.name} (d={prob.dims}), gen={gen}")
     ax.set_xlabel("x1")
     ax.set_ylabel("x2")
     ax.legend(loc="upper right", fontsize=8)
@@ -128,15 +178,16 @@ def plot_frame(prob: Problem2D,
 
 
 def make_gif_for_method_and_problem(method_key: str,
-                                    prob: Problem2D,
+                                    prob: ProblemND,
                                     out_path: str,
                                     max_gens: int = 50,
-                                    base_seed: int = 1234):
+                                    base_seed: int = 42):
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
 
     xs, ys, Xg, Yg, Z = make_background_contour(prob, grid_n=200)
+    dims = prob.dims
 
-    key_pd = (prob.name, 2)
+    key_pd = (prob.name, dims)
     frames: List[np.ndarray] = []
 
     if method_key == "classic":
@@ -154,13 +205,21 @@ def make_gif_for_method_and_problem(method_key: str,
     else:
         raise ValueError(f"Unknown method_key: {method_key}")
 
-    bounds_list = make_bounds_list(prob.bounds, dims=2)
+    bounds_list = make_bounds_list(prob.bounds, dims=dims)
+
+    method_title_map = {
+        "classic": "Classic BBO",
+        "sinusoidal": "Sinusoidal BBO",
+        "mixed": "Mixed BBO",
+        "pso": "PSO",
+    }
+    method_title = method_title_map.get(method_key, method_key)
 
     for g in range(1, max_gens + 1):
         if method_key == "classic":
             cfg = BBOConfigClassic(
                 pop_size=pop_size,
-                dims=2,
+                dims=dims,
                 bounds=bounds_list,
                 max_generations=g,
                 mutation_rate=mutation,
@@ -171,7 +230,7 @@ def make_gif_for_method_and_problem(method_key: str,
         elif method_key == "sinusoidal":
             cfg = BBOConfigSin(
                 pop_size=pop_size,
-                dims=2,
+                dims=dims,
                 bounds=bounds_list,
                 max_generations=g,
                 mutation_rate=mutation,
@@ -182,7 +241,7 @@ def make_gif_for_method_and_problem(method_key: str,
         elif method_key == "mixed":
             cfg = BBOConfigMixed(
                 pop_size=pop_size,
-                dims=2,
+                dims=dims,
                 bounds=bounds_list,
                 max_generations=g,
                 mutation_rate=mutation,
@@ -194,7 +253,7 @@ def make_gif_for_method_and_problem(method_key: str,
         elif method_key == "pso":
             cfg = PSOConfig(
                 swarm_size=swarm_size,
-                dims=2,
+                dims=dims,
                 bounds=bounds_list,
                 max_generations=g,
                 c1=c1,
@@ -207,16 +266,9 @@ def make_gif_for_method_and_problem(method_key: str,
             raise ValueError(f"Unknown method_key: {method_key}")
 
         res = algo.optimize()
+        pos2 = extract_positions(res, dims=dims)
 
-        pos = extract_positions(res)
-        if pos is None:
-
-            if "best_x" in res:
-                bx = np.asarray(res["best_x"], dtype=float).reshape(1, -1)
-                if bx.shape[1] == 2:
-                    pos = bx
-
-        frame = plot_frame(prob, method_key, g, xs, ys, Xg, Yg, Z, pos)
+        frame = plot_frame(prob, method_title, g, xs, ys, Xg, Yg, Z, pos2)
         frames.append(frame)
 
     imageio.mimsave(out_path, frames, duration=0.15)
@@ -224,17 +276,50 @@ def make_gif_for_method_and_problem(method_key: str,
 
 
 def main():
-    problems = get_problems_2d()
+    parser = argparse.ArgumentParser(description="Генерация GIF-анимаций для BBO/PSO на тестовых функциях.")
+    parser.add_argument(
+        "--dims",
+        type=int,
+        default=2,
+        choices=[2, 10, 30, 50],
+        help="Размерность задачи (2, 10, 30, 50). Для d>2 визуализируются первые две координаты.",
+    )
+    parser.add_argument(
+        "--gens",
+        type=int,
+        default=50,
+        help="Число поколений/итераций для визуализации (число кадров GIF).",
+    )
+    parser.add_argument(
+        "--outdir",
+        type=str,
+        default="gifs",
+        help="Папка для сохранения GIF.",
+    )
+    parser.add_argument(
+        "--seed",
+        type=int,
+        default=42,
+        help="Базовый seed для генератора случайных чисел алгоритма.",
+    )
+    args = parser.parse_args()
+
+    problems = get_problems_for_dims(args.dims)
     methods = ["classic", "sinusoidal", "mixed", "pso"]
-    outdir = "gifs"
+
+    os.makedirs(args.outdir, exist_ok=True)
 
     for prob in problems:
         for method in methods:
-            fname = f"{prob.name}_d2_{method}.gif"
-            out_path = os.path.join(outdir, fname)
-            make_gif_for_method_and_problem(method, prob, out_path,
-                                            max_gens=50,
-                                            base_seed=42)
+            fname = f"{prob.name}_d{prob.dims}_{method}.gif"
+            out_path = os.path.join(args.outdir, fname)
+            make_gif_for_method_and_problem(
+                method_key=method,
+                prob=prob,
+                out_path=out_path,
+                max_gens=args.gens,
+                base_seed=args.seed,
+            )
 
 
 if __name__ == "__main__":
