@@ -10,6 +10,10 @@ from dataclasses import dataclass
 from typing import Callable, Dict, List, Any, Tuple
 
 import numpy as np
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+from concurrent.futures import ProcessPoolExecutor, as_completed
 
 from test_functions import sphere, rastrigin, ackley, bukin6
 from BBO_classic import BBOConfig as BBOConfigClassic, ClassicBBO
@@ -244,6 +248,35 @@ def summarize_runs(runs: List[RunResult], f_star: float, tol: float) -> Dict[str
     }
 
 
+def plot_convergence(prob: Problem,
+                     methods: List[str],
+                     per_method_runs: Dict[str, List[RunResult]],
+                     outdir: str) -> None:
+    plt.figure()
+    for m in methods:
+        runs = per_method_runs.get(m, [])
+        if not runs:
+            continue
+        histories = [r.best_history for r in runs if r.best_history]
+        if not histories:
+            continue
+        min_len = min(len(h) for h in histories)
+        arr = np.array([h[:min_len] for h in histories], dtype=float)
+        median = np.median(arr, axis=0)
+        y = np.maximum(1e-16, np.abs(median - prob.f_star))
+        x = np.arange(min_len)
+        plt.semilogy(x, y, label=m)
+    plt.xlabel("Поколение")
+    plt.ylabel("|f_best - f*|")
+    plt.title(f"{prob.name}, d={prob.dims}")
+    plt.legend()
+    plt.grid(True, which="both", alpha=0.3)
+    fname = f"{prob.key}_convergence.png"
+    plt.tight_layout()
+    plt.savefig(os.path.join(outdir, fname), dpi=150)
+    plt.close()
+
+
 def main():
     parser = argparse.ArgumentParser(description="Сравнение ClassicBBO и ClassicBBO_Modified.")
     parser.add_argument("--runs", type=int, default=10, help="число повторов на задачу и метод")
@@ -264,6 +297,12 @@ def main():
         type=str,
         default=None,
         help="путь к bbo_classic_modified_best_params.txt (по умолчанию results_bbo_classic_modified/...)",
+    )
+    parser.add_argument(
+        "--workers",
+        type=int,
+        default=1,
+        help="число процессов для параллельного запуска (1 = без параллелизма)",
     )
     args = parser.parse_args()
 
@@ -309,10 +348,28 @@ def main():
 
             print(f"  Method {method}, gens={eff_gens}, pop={p['pop_size']}")
 
-            for r in range(args.runs):
-                seed = args.seed + 1000 * r + (0 if method == "classic" else 50000)
-                res = run_single(method, prob, seed, eff_gens, params_classic, params_mod)
-                per_method_runs[method].append(res)
+            if args.workers <= 1:
+                for r in range(args.runs):
+                    seed = args.seed + 1000 * r + (0 if method == "classic" else 50000)
+                    res = run_single(method, prob, seed, eff_gens, params_classic, params_mod)
+                    per_method_runs[method].append(res)
+            else:
+                futures = []
+                with ProcessPoolExecutor(max_workers=args.workers) as ex:
+                    for r in range(args.runs):
+                        seed = args.seed + 1000 * r + (0 if method == "classic" else 50000)
+                        fut = ex.submit(
+                            run_single,
+                            method,
+                            prob,
+                            seed,
+                            eff_gens,
+                            params_classic,
+                            params_mod,
+                        )
+                        futures.append(fut)
+                    for fut in as_completed(futures):
+                        per_method_runs[method].append(fut.result())
 
         key = prob.key
         all_summary[key] = {}
@@ -333,6 +390,8 @@ def main():
                     continue
                 row = [m] + [f"{x.best_f:.6e}" for x in runs]
                 f.write(",".join(row) + "\n")
+
+        plot_convergence(prob, methods, per_method_runs, args.outdir)
 
     json_path = os.path.join(args.outdir, "summary_bbo_classic_vs_modified.json")
     with open(json_path, "w", encoding="utf-8") as f:
