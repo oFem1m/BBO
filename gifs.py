@@ -30,7 +30,7 @@
   python gifs.py --dims 2
 
   для d=10 (12 GIF), 80 поколений, результаты в папке gifs
-  python gifs.py --dims 10 --gens 80 --outdir my_gifs
+  python gifs.py --dims 10 --gens 80 --outdir gifs
 """
 
 from __future__ import annotations
@@ -47,6 +47,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import imageio.v2 as imageio
+from concurrent.futures import ProcessPoolExecutor
 
 from test_functions import sphere, rastrigin, ackley, bukin6
 from BBO_classic.BBO_classic import BBOConfig as BBOConfigClassic, ClassicBBO
@@ -302,6 +303,12 @@ def main():
         default=42,
         help="Базовый seed для генератора случайных чисел алгоритма.",
     )
+    parser.add_argument(
+        "--workers",
+        type=int,
+        default=1,
+        help="Число процессов для параллельной генерации GIF (1 = без параллелизма).",
+    )
     args = parser.parse_args()
 
     problems = get_problems_for_dims(args.dims)
@@ -309,17 +316,38 @@ def main():
 
     os.makedirs(args.outdir, exist_ok=True)
 
+    tasks = []
     for prob in problems:
         for method in methods:
             fname = f"{prob.name}_d{prob.dims}_{method}.gif"
             out_path = os.path.join(args.outdir, fname)
+            tasks.append((method, prob, out_path, args.gens, args.seed))
+
+    if args.workers <= 1:
+        for method, prob, out_path, gens, seed in tasks:
             make_gif_for_method_and_problem(
                 method_key=method,
                 prob=prob,
                 out_path=out_path,
-                max_gens=args.gens,
-                base_seed=args.seed,
+                max_gens=gens,
+                base_seed=seed,
             )
+    else:
+        with ProcessPoolExecutor(max_workers=args.workers) as ex:
+            futures = []
+            for method, prob, out_path, gens, seed in tasks:
+                futures.append(
+                    ex.submit(
+                        make_gif_for_method_and_problem,
+                        method,
+                        prob,
+                        out_path,
+                        gens,
+                        seed,
+                    )
+                )
+            for f in futures:
+                f.result()
 
 
 if __name__ == "__main__":
