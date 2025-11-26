@@ -3,34 +3,19 @@
 
 Для выбранной размерности d (2, 10, 30, 50) строятся GIF-анимации
 для методов:
-  - classic       (ClassicBBO)
-  - sinusoidal    (BBO_Sinusoidal)
-  - mixed         (BBO_Mixed)
-  - pso           (PSO)
+  - classic        (ClassicBBO)
+  - classic_mod    (ClassicBBO_Modified)
+  - sinusoidal     (BBO_Sinusoidal)
+  - sinusoidal_mod (BBO_Sinusoidal_Modified)
+  - mixed          (BBO_Mixed)
+  - mixed_mod      (BBO_Mixed_Modified)
+  - pso            (PSO)
 
 и функций:
   - Sphere
   - Rastrigin
   - Ackley
   - Bukin6 (только для d = 2)
-
-Всего:
-  - d = 2  ->  4 функции × 4 метода = 16 GIF
-  - d = 10/30/50 -> 3 функции × 4 метода = 12 GIF
-
-Каждый GIF показывает:
-  - фон: контурный график функции по первым двум координатам
-         (для d > 2 остальные координаты считаются равными 0)
-  - точки популяции/роя, выделена лучшая точка
-
-Используются оптимальные параметры, полученные ранее и сохранённые
-в benchmark_tests.py (BEST_BBO_*_PARAMS, BEST_PSO_PARAMS).
-
-Примеры запуска:
-  python gifs.py --dims 2
-
-  для d=10 (12 GIF), 80 поколений, результаты в папке gifs
-  python gifs.py --dims 10 --gens 80 --outdir gifs
 """
 
 from __future__ import annotations
@@ -51,16 +36,12 @@ from concurrent.futures import ProcessPoolExecutor
 
 from test_functions import sphere, rastrigin, ackley, bukin6
 from BBO_classic.BBO_classic import BBOConfig as BBOConfigClassic, ClassicBBO
+from BBO_classic.BBO_classic_modified import BBOConfigModified as BBOConfigClassicMod, ClassicBBO_Modified
 from BBO_sinusoidal.BBO_sinusoidal import BBOConfig as BBOConfigSin, BBO_Sinusoidal
+from BBO_sinusoidal.BBO_sinusoidal_modified import BBOConfigSinModified, BBO_Sinusoidal_Modified
 from BBO_mixed.BBO_mixed import BBOConfig as BBOConfigMixed, BBO_Mixed
+from BBO_mixed.BBO_mixed_modified import BBOConfigMixedModified, BBO_Mixed_Modified
 from PSO.PSO import PSOConfig, PSO
-
-from benchmark_tests import (
-    BEST_BBO_CLASSIC_PARAMS,
-    BEST_BBO_SINUS_PARAMS,
-    BEST_BBO_MIXED_PARAMS,
-    BEST_PSO_PARAMS,
-)
 
 
 @dataclass
@@ -143,7 +124,7 @@ def plot_frame(prob: ProblemND,
                positions: np.ndarray | None) -> np.ndarray:
     fig, ax = plt.subplots(figsize=(5, 4))
 
-    cs = ax.contourf(Xg, Yg, Z, levels=30, cmap="viridis")
+    ax.contourf(Xg, Yg, Z, levels=30, cmap="viridis")
     ax.contour(Xg, Yg, Z, levels=15, colors="k", alpha=0.2, linewidths=0.3)
 
     if positions is not None and len(positions) > 0:
@@ -178,6 +159,329 @@ def plot_frame(prob: ProblemND,
     return img
 
 
+def _parse_problem_id(problem_id: str) -> Tuple[str, int]:
+    name, d = problem_id.split("_d")
+    return name, int(d)
+
+
+def _parse_kv_block(block: str) -> Dict[str, str]:
+    parts = [p.strip() for p in block.split(",")]
+    vals: Dict[str, str] = {}
+    for p in parts:
+        if "=" not in p:
+            continue
+        k, v = [x.strip() for x in p.split("=", 1)]
+        vals[k] = v
+    return vals
+
+
+def load_best_params_bbo_classic(path: str) -> Dict[Tuple[str, int], Tuple[int, float, int]]:
+    res: Dict[Tuple[str, int], Tuple[int, float, int]] = {}
+    if not os.path.isfile(path):
+        return res
+    with open(path, "r", encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if not line or line.startswith("===") or "|" not in line:
+                continue
+            left, rest = line.split("|", 1)
+            pid = left.strip()
+            name, dims = _parse_problem_id(pid)
+            vals = _parse_kv_block(rest.split("|")[0])
+            try:
+                pop = int(vals.get("pop"))
+                mut = float(vals.get("mut"))
+                elites = int(vals.get("elites"))
+            except Exception:
+                continue
+            res[(name, dims)] = (pop, mut, elites)
+    return res
+
+
+def load_best_params_bbo_classic_mod(path: str) -> Dict[Tuple[str, int], Dict[str, Any]]:
+    res: Dict[Tuple[str, int], Dict[str, Any]] = {}
+    if not os.path.isfile(path):
+        return res
+    with open(path, "r", encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if not line or line.startswith("===") or "|" not in line:
+                continue
+            left, rest = line.split("|", 1)
+            pid = left.strip()
+            name, dims = _parse_problem_id(pid)
+            vals = _parse_kv_block(rest.split("|")[0])
+            try:
+                pop = int(vals.get("pop"))
+                mut_start = float(vals.get("mut_start"))
+                mut_end = float(vals.get("mut_end"))
+                elites = int(vals.get("elites"))
+                stag = int(vals.get("stag"))
+                restart_frac = float(vals.get("restart_frac"))
+                boost = float(vals.get("boost"))
+            except Exception:
+                continue
+            ls_flag = vals.get("LS", "off").lower()
+            enable_local_search = ls_flag in ("on", "true", "1", "yes")
+
+            def _get_int(key: str, default: int) -> int:
+                try:
+                    return int(vals[key])
+                except Exception:
+                    return default
+
+            def _get_float(key: str, default: float) -> float:
+                try:
+                    return float(vals[key])
+                except Exception:
+                    return default
+
+            ls_interval = _get_int("LS_int", 20)
+            ls_count = _get_int("LS_cnt", 2)
+            ls_steps = _get_int("LS_steps", 20)
+            ls_step_start = _get_float("LS_step_start", 0.25)
+            ls_step_end = _get_float("LS_step_end", 0.02)
+
+            res[(name, dims)] = {
+                "pop_size": pop,
+                "mutation_start": mut_start,
+                "mutation_end": mut_end,
+                "elite_count": elites,
+                "stagnation_generations": stag,
+                "restart_fraction": restart_frac,
+                "mutation_boost_factor": boost,
+                "enable_local_search": enable_local_search,
+                "local_search_interval": ls_interval,
+                "local_search_count": ls_count,
+                "local_search_steps": ls_steps,
+                "local_search_step_start": ls_step_start,
+                "local_search_step_end": ls_step_end,
+            }
+    return res
+
+
+def load_best_params_bbo_sin(path: str) -> Dict[Tuple[str, int], Tuple[int, float, int]]:
+    res: Dict[Tuple[str, int], Tuple[int, float, int]] = {}
+    if not os.path.isfile(path):
+        return res
+    with open(path, "r", encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if not line or line.startswith("===") or "|" not in line:
+                continue
+            left, rest = line.split("|", 1)
+            pid = left.strip()
+            name, dims = _parse_problem_id(pid)
+            vals = _parse_kv_block(rest.split("|")[0])
+            try:
+                pop = int(vals.get("pop"))
+                mut = float(vals.get("mut"))
+                elites = int(vals.get("elites"))
+            except Exception:
+                continue
+            res[(name, dims)] = (pop, mut, elites)
+    return res
+
+
+def load_best_params_bbo_sin_mod(path: str) -> Dict[Tuple[str, int], Dict[str, Any]]:
+    res: Dict[Tuple[str, int], Dict[str, Any]] = {}
+    if not os.path.isfile(path):
+        return res
+    with open(path, "r", encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if not line or line.startswith("===") or "|" not in line:
+                continue
+            left, rest = line.split("|", 1)
+            pid = left.strip()
+            name, dims = _parse_problem_id(pid)
+            vals = _parse_kv_block(rest.split("|")[0])
+            try:
+                pop = int(vals.get("pop"))
+                mut_start = float(vals.get("mut_start"))
+                mut_end = float(vals.get("mut_end"))
+                elites = int(vals.get("elites"))
+                stag = int(vals.get("stag"))
+                restart_frac = float(vals.get("restart_frac"))
+                boost = float(vals.get("boost"))
+            except Exception:
+                continue
+            ls_flag = vals.get("LS", "off").lower()
+            enable_local_search = ls_flag in ("on", "true", "1", "yes")
+
+            def _get_int(key: str, default: int) -> int:
+                try:
+                    return int(vals[key])
+                except Exception:
+                    return default
+
+            def _get_float(key: str, default: float) -> float:
+                try:
+                    return float(vals[key])
+                except Exception:
+                    return default
+
+            ls_interval = _get_int("LS_int", 20)
+            ls_count = _get_int("LS_cnt", 2)
+            ls_steps = _get_int("LS_steps", 20)
+            ls_step_start = _get_float("LS_step_start", 0.25)
+            ls_step_end = _get_float("LS_step_end", 0.02)
+
+            res[(name, dims)] = {
+                "pop_size": pop,
+                "mutation_start": mut_start,
+                "mutation_end": mut_end,
+                "elite_count": elites,
+                "stagnation_generations": stag,
+                "restart_fraction": restart_frac,
+                "mutation_boost_factor": boost,
+                "enable_local_search": enable_local_search,
+                "local_search_interval": ls_interval,
+                "local_search_count": ls_count,
+                "local_search_steps": ls_steps,
+                "local_search_step_start": ls_step_start,
+                "local_search_step_end": ls_step_end,
+            }
+    return res
+
+
+def load_best_params_bbo_mixed(path: str) -> Dict[Tuple[str, int], Tuple[int, float, int, float]]:
+    res: Dict[Tuple[str, int], Tuple[int, float, int, float]] = {}
+    if not os.path.isfile(path):
+        return res
+    with open(path, "r", encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if not line or line.startswith("===") or "|" not in line:
+                continue
+            left, rest = line.split("|", 1)
+            pid = left.strip()
+            name, dims = _parse_problem_id(pid)
+            vals = _parse_kv_block(rest.split("|")[0])
+            try:
+                pop = int(vals.get("pop"))
+                mut = float(vals.get("mut"))
+                elites = int(vals.get("elites"))
+                alpha = float(vals.get("alpha"))
+            except Exception:
+                continue
+            res[(name, dims)] = (pop, mut, elites, alpha)
+    return res
+
+
+def load_best_params_bbo_mixed_mod(path: str) -> Dict[Tuple[str, int], Dict[str, Any]]:
+    res: Dict[Tuple[str, int], Dict[str, Any]] = {}
+    if not os.path.isfile(path):
+        return res
+    with open(path, "r", encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if not line or line.startswith("===") or "|" not in line:
+                continue
+            left, rest = line.split("|", 1)
+            pid = left.strip()
+            name, dims = _parse_problem_id(pid)
+            vals = _parse_kv_block(rest.split("|")[0])
+            try:
+                pop = int(vals.get("pop"))
+                mut_start = float(vals.get("mut_start"))
+                mut_end = float(vals.get("mut_end"))
+                elites = int(vals.get("elites"))
+                stag = int(vals.get("stag"))
+                restart_frac = float(vals.get("restart_frac"))
+                boost = float(vals.get("boost"))
+                mix_alpha = float(vals.get("mix_alpha"))
+            except Exception:
+                continue
+            ls_flag = vals.get("LS", "off").lower()
+            enable_local_search = ls_flag in ("on", "true", "1", "yes")
+
+            def _get_int(key: str, default: int) -> int:
+                try:
+                    return int(vals[key])
+                except Exception:
+                    return default
+
+            def _get_float(key: str, default: float) -> float:
+                try:
+                    return float(vals[key])
+                except Exception:
+                    return default
+
+            ls_interval = _get_int("LS_int", 20)
+            ls_count = _get_int("LS_cnt", 2)
+            ls_steps = _get_int("LS_steps", 20)
+            ls_step_start = _get_float("LS_step_start", 0.25)
+            ls_step_end = _get_float("LS_step_end", 0.02)
+
+            res[(name, dims)] = {
+                "pop_size": pop,
+                "mutation_start": mut_start,
+                "mutation_end": mut_end,
+                "elite_count": elites,
+                "stagnation_generations": stag,
+                "restart_fraction": restart_frac,
+                "mutation_boost_factor": boost,
+                "mix_alpha": mix_alpha,
+                "enable_local_search": enable_local_search,
+                "local_search_interval": ls_interval,
+                "local_search_count": ls_count,
+                "local_search_steps": ls_steps,
+                "local_search_step_start": ls_step_start,
+                "local_search_step_end": ls_step_end,
+            }
+    return res
+
+
+def load_best_params_pso(path: str) -> Dict[Tuple[str, int], Tuple[int, float, float, float]]:
+    res: Dict[Tuple[str, int], Tuple[int, float, float, float]] = {}
+    if not os.path.isfile(path):
+        return res
+    with open(path, "r", encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if not line or line.startswith("===") or "|" not in line:
+                continue
+            left, rest = line.split("|", 1)
+            pid = left.strip()
+            name, dims = _parse_problem_id(pid)
+            vals = _parse_kv_block(rest.split("|")[0])
+            try:
+                swarm = int(vals.get("swarm"))
+                c1 = float(vals.get("c1"))
+                c2 = float(vals.get("c2"))
+                vmax_frac = float(vals.get("vmax_frac"))
+            except Exception:
+                continue
+            res[(name, dims)] = (swarm, c1, c2, vmax_frac)
+    return res
+
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+
+BEST_BBO_CLASSIC_PARAMS = load_best_params_bbo_classic(
+    os.path.join(BASE_DIR, "BBO_classic", "results_bbo_classic", "bbo_classic_best_params.txt")
+)
+BEST_BBO_CLASSIC_MOD_PARAMS = load_best_params_bbo_classic_mod(
+    os.path.join(BASE_DIR, "BBO_classic", "results_bbo_classic_modified", "bbo_classic_modified_best_params.txt")
+)
+BEST_BBO_SINUS_PARAMS = load_best_params_bbo_sin(
+    os.path.join(BASE_DIR, "BBO_sinusoidal", "results_bbo_sinusoidal", "bbo_sinusoidal_best_params.txt")
+)
+BEST_BBO_SINUS_MOD_PARAMS = load_best_params_bbo_sin_mod(
+    os.path.join(BASE_DIR, "BBO_sinusoidal", "results_bbo_sinusoidal_modified", "bbo_sinusoidal_modified_best_params.txt")
+)
+BEST_BBO_MIXED_PARAMS = load_best_params_bbo_mixed(
+    os.path.join(BASE_DIR, "BBO_mixed", "results_bbo_mixed", "bbo_mixed_best_params.txt")
+)
+BEST_BBO_MIXED_MOD_PARAMS = load_best_params_bbo_mixed_mod(
+    os.path.join(BASE_DIR, "BBO_mixed", "results_bbo_mixed_modified", "bbo_mixed_modified_best_params.txt")
+)
+BEST_PSO_PARAMS = load_best_params_pso(
+    os.path.join(BASE_DIR, "PSO", "results_pso", "pso_best_params.txt")
+)
+
+
 def make_gif_for_method_and_problem(method_key: str,
                                     prob: ProblemND,
                                     out_path: str,
@@ -193,12 +497,67 @@ def make_gif_for_method_and_problem(method_key: str,
 
     if method_key == "classic":
         pop_size, mutation, elites = BEST_BBO_CLASSIC_PARAMS.get(key_pd, (50, 0.01, 2))
+    elif method_key == "classic_mod":
+        p = BEST_BBO_CLASSIC_MOD_PARAMS.get(key_pd)
+        if p is None:
+            p = {
+                "pop_size": 50,
+                "mutation_start": 0.01,
+                "mutation_end": 0.001,
+                "elite_count": 2,
+                "stagnation_generations": 40,
+                "restart_fraction": 0.3,
+                "mutation_boost_factor": 5.0,
+                "enable_local_search": False,
+                "local_search_interval": 20,
+                "local_search_count": 2,
+                "local_search_steps": 20,
+                "local_search_step_start": 0.25,
+                "local_search_step_end": 0.02,
+            }
     elif method_key == "sinusoidal":
         pop_size, mutation, elites = BEST_BBO_SINUS_PARAMS.get(key_pd, (50, 0.01, 2))
+    elif method_key == "sinusoidal_mod":
+        p = BEST_BBO_SINUS_MOD_PARAMS.get(key_pd)
+        if p is None:
+            p = {
+                "pop_size": 50,
+                "mutation_start": 0.01,
+                "mutation_end": 0.001,
+                "elite_count": 2,
+                "stagnation_generations": 40,
+                "restart_fraction": 0.3,
+                "mutation_boost_factor": 5.0,
+                "enable_local_search": False,
+                "local_search_interval": 20,
+                "local_search_count": 2,
+                "local_search_steps": 20,
+                "local_search_step_start": 0.25,
+                "local_search_step_end": 0.02,
+            }
     elif method_key == "mixed":
         pop_size, mutation, elites, mix_alpha = BEST_BBO_MIXED_PARAMS.get(
             key_pd, (50, 0.01, 2, 0.5)
         )
+    elif method_key == "mixed_mod":
+        p = BEST_BBO_MIXED_MOD_PARAMS.get(key_pd)
+        if p is None:
+            p = {
+                "pop_size": 50,
+                "mutation_start": 0.01,
+                "mutation_end": 0.001,
+                "elite_count": 2,
+                "stagnation_generations": 40,
+                "restart_fraction": 0.3,
+                "mutation_boost_factor": 5.0,
+                "mix_alpha": 0.5,
+                "enable_local_search": False,
+                "local_search_interval": 20,
+                "local_search_count": 2,
+                "local_search_steps": 20,
+                "local_search_step_start": 0.25,
+                "local_search_step_end": 0.02,
+            }
     elif method_key == "pso":
         swarm_size, c1, c2, vmax_frac = BEST_PSO_PARAMS.get(
             key_pd, (50, 2.0, 2.0, 0.2)
@@ -210,8 +569,11 @@ def make_gif_for_method_and_problem(method_key: str,
 
     method_title_map = {
         "classic": "Classic BBO",
+        "classic_mod": "Classic BBO (mod)",
         "sinusoidal": "Sinusoidal BBO",
+        "sinusoidal_mod": "Sinusoidal BBO (mod)",
         "mixed": "Mixed BBO",
+        "mixed_mod": "Mixed BBO (mod)",
         "pso": "PSO",
     }
     method_title = method_title_map.get(method_key, method_key)
@@ -228,6 +590,27 @@ def make_gif_for_method_and_problem(method_key: str,
                 random_seed=base_seed,
             )
             algo = ClassicBBO(cfg, objective=prob.func)
+        elif method_key == "classic_mod":
+            cfg = BBOConfigClassicMod(
+                pop_size=p["pop_size"],
+                dims=dims,
+                bounds=bounds_list,
+                max_generations=g,
+                mutation_start=p["mutation_start"],
+                mutation_end=p["mutation_end"],
+                elite_count=p["elite_count"],
+                stagnation_generations=p["stagnation_generations"],
+                restart_fraction=p["restart_fraction"],
+                mutation_boost_factor=p["mutation_boost_factor"],
+                enable_local_search=p.get("enable_local_search", False),
+                local_search_interval=p.get("local_search_interval", 20),
+                local_search_count=p.get("local_search_count", 2),
+                local_search_steps=p.get("local_search_steps", 20),
+                local_search_step_start=p.get("local_search_step_start", 0.25),
+                local_search_step_end=p.get("local_search_step_end", 0.02),
+                random_seed=base_seed,
+            )
+            algo = ClassicBBO_Modified(cfg, objective=prob.func)
         elif method_key == "sinusoidal":
             cfg = BBOConfigSin(
                 pop_size=pop_size,
@@ -239,6 +622,27 @@ def make_gif_for_method_and_problem(method_key: str,
                 random_seed=base_seed,
             )
             algo = BBO_Sinusoidal(cfg, objective=prob.func)
+        elif method_key == "sinusoidal_mod":
+            cfg = BBOConfigSinModified(
+                pop_size=p["pop_size"],
+                dims=dims,
+                bounds=bounds_list,
+                max_generations=g,
+                mutation_start=p["mutation_start"],
+                mutation_end=p["mutation_end"],
+                elite_count=p["elite_count"],
+                stagnation_generations=p["stagnation_generations"],
+                restart_fraction=p["restart_fraction"],
+                mutation_boost_factor=p["mutation_boost_factor"],
+                enable_local_search=p.get("enable_local_search", False),
+                local_search_interval=p.get("local_search_interval", 20),
+                local_search_count=p.get("local_search_count", 2),
+                local_search_steps=p.get("local_search_steps", 20),
+                local_search_step_start=p.get("local_search_step_start", 0.25),
+                local_search_step_end=p.get("local_search_step_end", 0.02),
+                random_seed=base_seed,
+            )
+            algo = BBO_Sinusoidal_Modified(cfg, objective=prob.func)
         elif method_key == "mixed":
             cfg = BBOConfigMixed(
                 pop_size=pop_size,
@@ -251,6 +655,28 @@ def make_gif_for_method_and_problem(method_key: str,
                 random_seed=base_seed,
             )
             algo = BBO_Mixed(cfg, objective=prob.func)
+        elif method_key == "mixed_mod":
+            cfg = BBOConfigMixedModified(
+                pop_size=p["pop_size"],
+                dims=dims,
+                bounds=bounds_list,
+                max_generations=g,
+                mutation_start=p["mutation_start"],
+                mutation_end=p["mutation_end"],
+                elite_count=p["elite_count"],
+                stagnation_generations=p["stagnation_generations"],
+                restart_fraction=p["restart_fraction"],
+                mutation_boost_factor=p["mutation_boost_factor"],
+                mix_alpha=p["mix_alpha"],
+                enable_local_search=p.get("enable_local_search", False),
+                local_search_interval=p.get("local_search_interval", 20),
+                local_search_count=p.get("local_search_count", 2),
+                local_search_steps=p.get("local_search_steps", 20),
+                local_search_step_start=p.get("local_search_step_start", 0.25),
+                local_search_step_end=p.get("local_search_step_end", 0.02),
+                random_seed=base_seed,
+            )
+            algo = BBO_Mixed_Modified(cfg, objective=prob.func)
         elif method_key == "pso":
             cfg = PSOConfig(
                 swarm_size=swarm_size,
@@ -279,13 +705,6 @@ def make_gif_for_method_and_problem(method_key: str,
 def main():
     parser = argparse.ArgumentParser(description="Генерация GIF-анимаций для BBO/PSO на тестовых функциях.")
     parser.add_argument(
-        "--dims",
-        type=int,
-        default=2,
-        choices=[2, 10, 30, 50],
-        help="Размерность задачи (2, 10, 30, 50). Для d>2 визуализируются первые две координаты.",
-    )
-    parser.add_argument(
         "--gens",
         type=int,
         default=50,
@@ -311,8 +730,21 @@ def main():
     )
     args = parser.parse_args()
 
-    problems = get_problems_for_dims(args.dims)
-    methods = ["classic", "sinusoidal", "mixed", "pso"]
+    valid_dims = {2, 10, 30, 50}
+    while True:
+        s = input("Введите размерность d (2, 10, 30, 50): ").strip()
+        try:
+            d = int(s)
+        except ValueError:
+            print("Ожидается целое число.")
+            continue
+        if d not in valid_dims:
+            print("Некорректное значение d. Допустимы: 2, 10, 30, 50.")
+            continue
+        break
+
+    problems = get_problems_for_dims(d)
+    methods = ["classic", "classic_mod", "sinusoidal", "sinusoidal_mod", "mixed", "mixed_mod", "pso"]
 
     os.makedirs(args.outdir, exist_ok=True)
 
