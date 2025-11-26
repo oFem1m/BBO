@@ -73,7 +73,6 @@ class ClassicBBO_Modified:
         self.high = np.array([b for _, b in self.cfg.bounds], dtype=float)
         self.span = self.high - self.low
 
-    # публичный интерфейс
     def optimize(self) -> Dict[str, Any]:
         N, d = self.cfg.pop_size, self.cfg.dims
 
@@ -125,8 +124,6 @@ class ClassicBBO_Modified:
             "final_population": X,
             "final_fitness": fit,
         }
-
-    # внутренние вспомогательные методы
 
     def _init_population(self, N: int, d: int) -> np.ndarray:
         return self.low + self.rng.random((N, d)) * self.span

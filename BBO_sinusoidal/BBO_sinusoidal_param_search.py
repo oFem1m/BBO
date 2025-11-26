@@ -302,7 +302,7 @@ def main():
     )
     parser.add_argument("--runs", type=int, default=10, help="Количество запусков для каждой конфигурации")
     parser.add_argument("--gens", type=int, default=200, help="Число поколений (max_generations)")
-    parser.add_argument("--outdir", type=str, default="results_bbo_sinus", help="Папка для сохранения CSV")
+    parser.add_argument("--outdir", type=str, default="results_bbo_sinusoidal", help="Папка для сохранения CSV")
     parser.add_argument(
         "--bestfile",
         type=str,
