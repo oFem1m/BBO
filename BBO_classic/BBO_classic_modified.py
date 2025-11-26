@@ -1,0 +1,231 @@
+"""
+Модифицированный классический BBO для задач минимизации.
+
+Особенности по сравнению с базовым ClassicBBO:
+- адаптивная мутация: от mutation_start к mutation_end по поколениям;
+- детектор стагнации: если долго нет улучшений, усиливается мутация
+  и часть худших особей перегенерируется (частичный перезапуск);
+- частичная иммиграция и элитность сохраняются.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Callable, Optional, Sequence, Tuple, Dict, Any, List
+
+import numpy as np
+
+
+@dataclass
+class BBOConfigModified:
+    pop_size: int = 50
+    dims: int = 10
+    bounds: Optional[Sequence[Tuple[float, float]]] = None
+    max_generations: int = 200
+
+    mutation_start: float = 0.05
+    mutation_end: float = 0.005
+
+    elite_count: int = 2
+    forbid_self_donation: bool = True
+
+    stagnation_generations: int = 25
+    restart_fraction: float = 0.3
+    mutation_boost_factor: float = 4.0
+
+    random_seed: Optional[int] = None
+
+    def __post_init__(self):
+        assert self.pop_size >= 2
+        assert self.dims >= 1
+        if self.bounds is None:
+            self.bounds = [(-5.0, 5.0)] * self.dims
+        assert len(self.bounds) == self.dims
+        assert self.max_generations >= 1
+        assert 0.0 < self.mutation_end <= self.mutation_start <= 1.0
+        assert 0 <= self.elite_count < self.pop_size
+        assert self.stagnation_generations >= 1
+        assert 0.0 < self.restart_fraction < 1.0
+        assert self.mutation_boost_factor >= 1.0
+
+
+class ClassicBBO_Modified:
+    """Классический BBO с адаптивной мутацией и перезапусками."""
+
+    def __init__(self, config: BBOConfigModified, objective: Callable[[np.ndarray], float]):
+        self.cfg = config
+        self.objective = objective
+        self.rng = np.random.default_rng(config.random_seed)
+
+        self.low = np.array([a for a, _ in self.cfg.bounds], dtype=float)
+        self.high = np.array([b for _, b in self.cfg.bounds], dtype=float)
+        self.span = self.high - self.low
+
+    # публичный интерфейс
+    def optimize(self) -> Dict[str, Any]:
+        N, d = self.cfg.pop_size, self.cfg.dims
+
+        X = self._init_population(N, d)
+        fit = self._evaluate(X)
+
+        best_idx = int(np.argmin(fit))
+        best_x = X[best_idx].copy()
+        best_f = float(fit[best_idx])
+
+        history_best: List[float] = [best_f]
+        stagnation = 0
+
+        for gen in range(self.cfg.max_generations):
+            mutation_rate = self._current_mutation_rate(gen)
+            if stagnation >= self.cfg.stagnation_generations:
+                X, fit = self._restart_partially(X, fit)
+                mutation_rate = min(
+                    self.cfg.mutation_start,
+                    mutation_rate * self.cfg.mutation_boost_factor,
+                )
+                stagnation = 0
+
+            X_new = self._migration_step(X, fit)
+            X_new = self._mutation_step(X_new, mutation_rate)
+            fit_new = self._evaluate(X_new)
+
+            X, fit = self._apply_elitism(X, fit, X_new, fit_new)
+
+            cur_idx = int(np.argmin(fit))
+            cur_best_f = float(fit[cur_idx])
+            if cur_best_f < best_f:
+                best_f = cur_best_f
+                best_x = X[cur_idx].copy()
+                stagnation = 0
+            else:
+                stagnation += 1
+
+            history_best.append(best_f)
+
+        return {
+            "best_x": best_x,
+            "best_f": best_f,
+            "history_best_f": history_best,
+            "final_population": X,
+            "final_fitness": fit,
+        }
+
+    # внутренние вспомогательные методы
+
+    def _init_population(self, N: int, d: int) -> np.ndarray:
+        return self.low + self.rng.random((N, d)) * self.span
+
+    def _evaluate(self, X: np.ndarray) -> np.ndarray:
+        try:
+            vals = self.objective(X)
+            vals = np.asarray(vals, dtype=float)
+            if vals.shape == (X.shape[0],):
+                return vals
+        except Exception:
+            pass
+        return np.array([self.objective(ind) for ind in X], dtype=float)
+
+    def _current_mutation_rate(self, gen: int) -> float:
+        T = max(1, self.cfg.max_generations - 1)
+        alpha = min(1.0, max(0.0, gen / T))
+        return self.cfg.mutation_start + alpha * (self.cfg.mutation_end - self.cfg.mutation_start)
+
+    def _migration_step(self, X: np.ndarray, fit: np.ndarray) -> np.ndarray:
+        N, d = X.shape
+        idx = np.argsort(fit)
+        ranks = np.empty_like(idx)
+        ranks[idx] = np.arange(N)
+
+        imm_prob = ranks / max(1, N - 1)
+        emig_weight = (N - 1 - ranks).astype(float)
+        emig_weight /= max(1e-12, emig_weight.sum())
+
+        X_new = X.copy()
+
+        for i in range(N):
+            p_i = imm_prob[i]
+            if p_i <= 0.0:
+                continue
+            for k in range(d):
+                if self.rng.random() < p_i:
+                    donor = i
+                    if self.cfg.forbid_self_donation:
+                        for _ in range(5):
+                            donor = self.rng.choice(N, p=emig_weight)
+                            if donor != i:
+                                break
+                        if donor == i:
+                            continue
+                    else:
+                        donor = self.rng.choice(N, p=emig_weight)
+                    X_new[i, k] = X[donor, k]
+
+        return X_new
+
+    def _mutation_step(self, X: np.ndarray, mutation_rate: float) -> np.ndarray:
+        N, d = X.shape
+        mask = self.rng.random((N, d)) < mutation_rate
+        if not np.any(mask):
+            return X
+        noise = self.low + self.rng.random((N, d)) * self.span
+        X_mut = X.copy()
+        X_mut[mask] = noise[mask]
+        return X_mut
+
+    def _apply_elitism(
+        self,
+        X_old: np.ndarray,
+        fit_old: np.ndarray,
+        X_new: np.ndarray,
+        fit_new: np.ndarray,
+    ) -> Tuple[np.ndarray, np.ndarray]:
+        if self.cfg.elite_count <= 0:
+            return X_new, fit_new
+
+        N = X_old.shape[0]
+        elite_count = min(self.cfg.elite_count, N)
+
+        elite_idx = np.argsort(fit_old)[:elite_count]
+        worst_idx_new = np.argsort(fit_new)[-elite_count:]
+
+        X_res = X_new.copy()
+        fit_res = fit_new.copy()
+
+        X_res[worst_idx_new] = X_old[elite_idx]
+        fit_res[worst_idx_new] = fit_old[elite_idx]
+
+        return X_res, fit_res
+
+    def _restart_partially(self, X: np.ndarray, fit: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
+        N, d = X.shape
+        n_restart = int(max(1, round(self.cfg.restart_fraction * N)))
+        max_replace = max(1, N - self.cfg.elite_count)
+        n_restart = min(n_restart, max_replace)
+
+        worst_idx = np.argsort(fit)[-n_restart:]
+
+        X_new = X.copy()
+        X_new[worst_idx] = self._init_population(n_restart, d)
+        fit_new = self._evaluate(X_new)
+        return X_new, fit_new
+
+
+if __name__ == "__main__":
+    from test_functions import rastrigin
+
+    cfg = BBOConfigModified(
+        pop_size=50,
+        dims=10,
+        bounds=[(-5.12, 5.12)] * 10,
+        max_generations=100,
+        mutation_start=0.05,
+        mutation_end=0.005,
+        elite_count=2,
+        stagnation_generations=20,
+        restart_fraction=0.3,
+        random_seed=42,
+    )
+
+    algo = ClassicBBO_Modified(cfg, objective=rastrigin)
+    res = algo.optimize()
+    print("Best f:", res["best_f"])

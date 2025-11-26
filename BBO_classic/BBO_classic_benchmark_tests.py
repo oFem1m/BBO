@@ -1,0 +1,353 @@
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import os
+import statistics as stats
+import time
+from dataclasses import dataclass
+from typing import Callable, Dict, List, Any, Tuple
+
+import numpy as np
+
+from test_functions import sphere, rastrigin, ackley, bukin6
+from BBO_classic import BBOConfig as BBOConfigClassic, ClassicBBO
+from BBO_classic_modified import BBOConfigModified, ClassicBBO_Modified
+
+
+def gens_from_budget(pop_size: int, budget: int) -> int | None:
+    if budget is None or budget <= 0:
+        return None
+    g = max(1, budget // pop_size - 1)
+    return int(g)
+
+
+@dataclass
+class Problem:
+    name: str
+    func: Callable[[np.ndarray], np.ndarray]
+    dims: int
+    bounds: Any
+    f_star: float
+    tol: float
+
+    @property
+    def key(self) -> str:
+        return f"{self.name}_d{self.dims}"
+
+
+def default_problems() -> List[Problem]:
+    probs: List[Problem] = []
+    for d in [2, 10, 30, 50]:
+        probs.append(Problem("Sphere", sphere, d, (-5.12, 5.12), 0.0, 1e-4))
+    ras_tol = {2: 5e-2, 10: 1e-1, 30: 5e-1, 50: 1.0}
+    for d in [2, 10, 30, 50]:
+        probs.append(Problem("Rastrigin", rastrigin, d, (-5.12, 5.12), 0.0, ras_tol[d]))
+    ack_tol = {2: 5e-3, 10: 1e-2, 30: 5e-2, 50: 1e-1}
+    for d in [2, 10, 30, 50]:
+        probs.append(Problem("Ackley", ackley, d, (-32.768, 32.768), 0.0, ack_tol[d]))
+    probs.append(Problem("Bukin6", bukin6, 2, [(-15.0, -5.0), (-3.0, 3.0)], 0.0, 1e-3))
+    return probs
+
+
+def _parse_problem_id(problem_id: str) -> Tuple[str, int]:
+    name, d = problem_id.split("_d")
+    return name, int(d)
+
+
+def load_best_params_classic(path: str) -> Dict[Tuple[str, int], Dict[str, Any]]:
+    res: Dict[Tuple[str, int], Dict[str, Any]] = {}
+    if not os.path.isfile(path):
+        return res
+    with open(path, "r", encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if not line or line.startswith("==="):
+                continue
+            if "|" not in line:
+                continue
+            left, rest = line.split("|", 1)
+            pid = left.strip()
+            name, dims = _parse_problem_id(pid)
+            first_block = rest.split("|")[0]
+            parts = [p.strip() for p in first_block.split(",")]
+            vals = {}
+            for p in parts:
+                if "=" not in p:
+                    continue
+                k, v = [x.strip() for x in p.split("=", 1)]
+                vals[k] = v
+            try:
+                pop = int(vals.get("pop"))
+                mut = float(vals.get("mut"))
+                elites = int(vals.get("elites"))
+            except Exception:
+                continue
+            res[(name, dims)] = {
+                "pop_size": pop,
+                "mutation_rate": mut,
+                "elite_count": elites,
+            }
+    return res
+
+
+def load_best_params_modified(path: str) -> Dict[Tuple[str, int], Dict[str, Any]]:
+    res: Dict[Tuple[str, int], Dict[str, Any]] = {}
+    if not os.path.isfile(path):
+        return res
+    with open(path, "r", encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if not line or line.startswith("==="):
+                continue
+            if "|" not in line:
+                continue
+            left, rest = line.split("|", 1)
+            pid = left.strip()
+            name, dims = _parse_problem_id(pid)
+            first_block = rest.split("|")[0]
+            parts = [p.strip() for p in first_block.split(",")]
+            vals = {}
+            for p in parts:
+                if "=" not in p:
+                    continue
+                k, v = [x.strip() for x in p.split("=", 1)]
+                vals[k] = v
+            try:
+                pop = int(vals.get("pop"))
+                mut_start = float(vals.get("mut_start"))
+                mut_end = float(vals.get("mut_end"))
+                elites = int(vals.get("elites"))
+                stag = int(vals.get("stag"))
+                restart_frac = float(vals.get("restart_frac"))
+                boost = float(vals.get("boost"))
+            except Exception:
+                continue
+            res[(name, dims)] = {
+                "pop_size": pop,
+                "mutation_start": mut_start,
+                "mutation_end": mut_end,
+                "elite_count": elites,
+                "stagnation_generations": stag,
+                "restart_fraction": restart_frac,
+                "mutation_boost_factor": boost,
+            }
+    return res
+
+
+@dataclass
+class RunResult:
+    best_f: float
+    best_history: List[float]
+    time_sec: float
+    reached_tol_gen: int
+
+
+def _make_bounds(bounds: Any, dims: int):
+    if isinstance(bounds, (list, tuple)) and bounds and isinstance(bounds[0], (list, tuple)):
+        return list(bounds)
+    low, high = bounds
+    return [(low, high)] * dims
+
+
+def run_single(method_key: str,
+               prob: Problem,
+               seed: int,
+               gens: int,
+               params_classic: Dict[Tuple[str, int], Dict[str, Any]],
+               params_mod: Dict[Tuple[str, int], Dict[str, Any]]) -> RunResult:
+    bounds = _make_bounds(prob.bounds, prob.dims)
+    key = (prob.name, prob.dims)
+
+    if method_key == "classic":
+        p = params_classic.get(key)
+        if p is None:
+            raise ValueError(f"Нет параметров для ClassicBBO на {key}")
+        cfg = BBOConfigClassic(
+            pop_size=p["pop_size"],
+            dims=prob.dims,
+            bounds=bounds,
+            max_generations=gens,
+            mutation_rate=p["mutation_rate"],
+            elite_count=p["elite_count"],
+            random_seed=seed,
+        )
+        algo = ClassicBBO(cfg, objective=prob.func)
+    elif method_key == "classic_mod":
+        p = params_mod.get(key)
+        if p is None:
+            raise ValueError(f"Нет параметров для ClassicBBO_Modified на {key}")
+        cfg = BBOConfigModified(
+            pop_size=p["pop_size"],
+            dims=prob.dims,
+            bounds=bounds,
+            max_generations=gens,
+            mutation_start=p["mutation_start"],
+            mutation_end=p["mutation_end"],
+            elite_count=p["elite_count"],
+            stagnation_generations=p["stagnation_generations"],
+            restart_fraction=p["restart_fraction"],
+            mutation_boost_factor=p["mutation_boost_factor"],
+            random_seed=seed,
+        )
+        algo = ClassicBBO_Modified(cfg, objective=prob.func)
+    else:
+        raise ValueError(f"Неизвестный метод {method_key}")
+
+    t0 = time.perf_counter()
+    res = algo.optimize()
+    t1 = time.perf_counter()
+
+    best_f = float(res.get("best_f", math.inf))
+    hist = [float(x) for x in res.get("history_best_f", [])]
+
+    goal = prob.f_star + prob.tol
+    reached_gen = -1
+    for i, v in enumerate(hist):
+        if v <= goal:
+            reached_gen = i
+            break
+
+    return RunResult(
+        best_f=best_f,
+        best_history=hist,
+        time_sec=t1 - t0,
+        reached_tol_gen=reached_gen,
+    )
+
+
+def summarize_runs(runs: List[RunResult], f_star: float, tol: float) -> Dict[str, Any]:
+    bests = [r.best_f for r in runs]
+    times = [r.time_sec for r in runs]
+    reaches = [r.reached_tol_gen for r in runs if r.reached_tol_gen >= 0]
+
+    success = sum(1 for r in runs if r.best_f <= f_star + tol)
+    success_rate = success / len(runs) if runs else 0.0
+
+    def safe(fn, arr, default=float("nan")):
+        try:
+            return fn(arr)
+        except Exception:
+            return default
+
+    return {
+        "mean_best": safe(stats.mean, bests),
+        "median_best": safe(stats.median, bests),
+        "std_best": safe(stats.pstdev, bests),
+        "min_best": min(bests) if bests else float("nan"),
+        "time_mean": safe(stats.mean, times),
+        "time_median": safe(stats.median, times),
+        "success_rate": success_rate,
+        "reached_gen_median": safe(stats.median, reaches, default=-1),
+        "reached_gen_mean": safe(stats.mean, reaches, default=-1),
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Сравнение ClassicBBO и ClassicBBO_Modified.")
+    parser.add_argument("--runs", type=int, default=10, help="число повторов на задачу и метод")
+    parser.add_argument("--gens", type=int, default=200, help="число поколений (если не задан --fevals)")
+    parser.add_argument("--fevals", type=int, default=0,
+                        help="общий бюджет оценок функции на задачу и метод; имеет приоритет над --gens")
+    parser.add_argument("--outdir", type=str, default="results_bbo_classic_compare",
+                        help="папка для сохранения результатов")
+    parser.add_argument("--seed", type=int, default=42, help="базовый seed")
+    parser.add_argument(
+        "--classic_params",
+        type=str,
+        default=None,
+        help="путь к bbo_classic_best_params.txt (по умолчанию results_bbo_classic/...)",
+    )
+    parser.add_argument(
+        "--modified_params",
+        type=str,
+        default=None,
+        help="путь к bbo_classic_modified_best_params.txt (по умолчанию results_bbo_classic_modified/...)",
+    )
+    args = parser.parse_args()
+
+    base_dir = os.path.dirname(os.path.abspath(__file__))
+    if args.classic_params is None:
+        args.classic_params = os.path.join(base_dir, "results_bbo_classic", "bbo_classic_best_params.txt")
+    if args.modified_params is None:
+        args.modified_params = os.path.join(base_dir, "results_bbo_classic_modified",
+                                            "bbo_classic_modified_best_params.txt")
+
+    params_classic = load_best_params_classic(args.classic_params)
+    params_mod = load_best_params_modified(args.modified_params)
+
+    os.makedirs(args.outdir, exist_ok=True)
+
+    problems = default_problems()
+    methods = ["classic", "classic_mod"]
+
+    all_summary: Dict[str, Any] = {}
+
+    for prob in problems:
+        print(f"=== Problem {prob.name} d={prob.dims} ===")
+
+        per_method_runs: Dict[str, List[RunResult]] = {m: [] for m in methods}
+
+        for method in methods:
+            key = (prob.name, prob.dims)
+            if method == "classic":
+                p = params_classic.get(key)
+            else:
+                p = params_mod.get(key)
+            if p is None:
+                print(f"  [warn] нет параметров для {method} на {key}, пропуск")
+                continue
+
+            if args.fevals and args.fevals > 0:
+                size = p["pop_size"]
+                eff_gens = gens_from_budget(size, args.fevals)
+                if eff_gens is None:
+                    eff_gens = args.gens
+            else:
+                eff_gens = args.gens
+
+            print(f"  Method {method}, gens={eff_gens}, pop={p['pop_size']}")
+
+            for r in range(args.runs):
+                seed = args.seed + 1000 * r + (0 if method == "classic" else 50000)
+                res = run_single(method, prob, seed, eff_gens, params_classic, params_mod)
+                per_method_runs[method].append(res)
+
+        key = prob.key
+        all_summary[key] = {}
+        for method in methods:
+            runs = per_method_runs.get(method, [])
+            if not runs:
+                continue
+            summ = summarize_runs(runs, prob.f_star, prob.tol)
+            all_summary[key][method] = summ
+
+        csv_path = os.path.join(args.outdir, f"{key}_bests_classic_vs_mod.csv")
+        with open(csv_path, "w", encoding="utf-8") as f:
+            header = ["method"] + [f"run{i}" for i in range(args.runs)]
+            f.write(",".join(header) + "\n")
+            for m in methods:
+                runs = per_method_runs.get(m, [])
+                if not runs:
+                    continue
+                row = [m] + [f"{x.best_f:.6e}" for x in runs]
+                f.write(",".join(row) + "\n")
+
+    json_path = os.path.join(args.outdir, "summary_bbo_classic_vs_modified.json")
+    with open(json_path, "w", encoding="utf-8") as f:
+        json.dump(all_summary, f, ensure_ascii=False, indent=2)
+
+    print("\n=== SUMMARY ===")
+    for key, methods_dict in all_summary.items():
+        print(key)
+        for m, summ in methods_dict.items():
+            print(
+                f"  {m}: mean_best={summ['mean_best']:.3e}, "
+                f"time_med={summ['time_median']:.3f}s, "
+                f"success={summ['success_rate']:.2f}"
+            )
+
+
+if __name__ == "__main__":
+    main()
