@@ -76,7 +76,7 @@ def load_best_params_classic(path: str) -> Dict[Tuple[str, int], Dict[str, Any]]
             name, dims = _parse_problem_id(pid)
             first_block = rest.split("|")[0]
             parts = [p.strip() for p in first_block.split(",")]
-            vals = {}
+            vals: Dict[str, str] = {}
             for p in parts:
                 if "=" not in p:
                     continue
@@ -128,6 +128,28 @@ def load_best_params_modified(path: str) -> Dict[Tuple[str, int], Dict[str, Any]
                 boost = float(vals.get("boost"))
             except Exception:
                 continue
+
+            ls_flag = vals.get("LS", "off").lower()
+            enable_local_search = ls_flag in ("on", "true", "1", "yes")
+
+            def _get_int(key: str, default: int) -> int:
+                try:
+                    return int(vals[key])
+                except Exception:
+                    return default
+
+            def _get_float(key: str, default: float) -> float:
+                try:
+                    return float(vals[key])
+                except Exception:
+                    return default
+
+            ls_interval = _get_int("LS_int", 20)
+            ls_count = _get_int("LS_cnt", 2)
+            ls_steps = _get_int("LS_steps", 20)
+            ls_step_start = _get_float("LS_step_start", 0.25)
+            ls_step_end = _get_float("LS_step_end", 0.02)
+
             res[(name, dims)] = {
                 "pop_size": pop,
                 "mutation_start": mut_start,
@@ -136,6 +158,12 @@ def load_best_params_modified(path: str) -> Dict[Tuple[str, int], Dict[str, Any]
                 "stagnation_generations": stag,
                 "restart_fraction": restart_frac,
                 "mutation_boost_factor": boost,
+                "enable_local_search": enable_local_search,
+                "local_search_interval": ls_interval,
+                "local_search_count": ls_count,
+                "local_search_steps": ls_steps,
+                "local_search_step_start": ls_step_start,
+                "local_search_step_end": ls_step_end,
             }
     return res
 
@@ -193,6 +221,12 @@ def run_single(method_key: str,
             stagnation_generations=p["stagnation_generations"],
             restart_fraction=p["restart_fraction"],
             mutation_boost_factor=p["mutation_boost_factor"],
+            enable_local_search=p.get("enable_local_search", False),
+            local_search_interval=p.get("local_search_interval", 20),
+            local_search_count=p.get("local_search_count", 2),
+            local_search_steps=p.get("local_search_steps", 20),
+            local_search_step_start=p.get("local_search_step_start", 0.25),
+            local_search_step_end=p.get("local_search_step_end", 0.02),
             random_seed=seed,
         )
         algo = ClassicBBO_Modified(cfg, objective=prob.func)

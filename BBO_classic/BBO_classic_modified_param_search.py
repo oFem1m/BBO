@@ -6,6 +6,7 @@
 - диапазоны параметров зависят от размерности задачи;
 - есть параллельный запуск через ProcessPoolExecutor;
 - сохраняются все результаты в CSV и лучшие конфигурации в текстовый файл.
+- дополнительно тюнятся параметры локального поиска.
 """
 
 from __future__ import annotations
@@ -66,6 +67,12 @@ class ConfigResult:
     stagnation_generations: int
     restart_fraction: float
     mutation_boost_factor: float
+    enable_local_search: bool
+    local_search_interval: int
+    local_search_count: int
+    local_search_steps: int
+    local_search_step_start: float
+    local_search_step_end: float
     max_generations: int
     runs: int
     mean_best: float
@@ -104,6 +111,25 @@ def sample_params_for_problem(prob: Problem, rng: np.random.Generator) -> Dict[s
 
     mutation_boost_factor = float(rng.uniform(2.0, 6.0))
 
+    # --- параметры локального поиска (memetic часть) ---
+
+    # В low-d (2,10) почти всегда хотим локальный поиск;
+    # в high-d (30,50) тоже, но шаги чуть осторожнее.
+    enable_local_search = True
+
+    if d <= 10:
+        ls_interval = int(rng.integers(5, 21))           # каждые 5–20 поколений
+        ls_count = int(rng.integers(1, min(5, pop_size // 8) + 1))  # 1–несколько лучших
+        ls_steps = int(rng.integers(10, 41))             # 10–40 локальных шагов
+        ls_start = float(rng.uniform(0.15, 0.5))         # относительный шаг в начале
+        ls_end = float(rng.uniform(0.01, min(0.2, ls_start * 0.5)))
+    else:
+        ls_interval = int(rng.integers(10, 31))          # реже для high-d
+        ls_count = int(rng.integers(1, min(4, pop_size // 10) + 1))
+        ls_steps = int(rng.integers(5, 31))              # поменьше шагов
+        ls_start = float(rng.uniform(0.1, 0.35))
+        ls_end = float(rng.uniform(0.005, min(0.15, ls_start * 0.5)))
+
     return dict(
         pop_size=pop_size,
         mutation_start=mutation_start,
@@ -112,6 +138,12 @@ def sample_params_for_problem(prob: Problem, rng: np.random.Generator) -> Dict[s
         stagnation_generations=stagnation_generations,
         restart_fraction=restart_fraction,
         mutation_boost_factor=mutation_boost_factor,
+        enable_local_search=enable_local_search,
+        local_search_interval=ls_interval,
+        local_search_count=ls_count,
+        local_search_steps=ls_steps,
+        local_search_step_start=ls_start,
+        local_search_step_end=ls_end,
     )
 
 
@@ -141,6 +173,12 @@ def _evaluate_config_for_problem(args) -> ConfigResult:
             stagnation_generations=param_dict["stagnation_generations"],
             restart_fraction=param_dict["restart_fraction"],
             mutation_boost_factor=param_dict["mutation_boost_factor"],
+            enable_local_search=param_dict["enable_local_search"],
+            local_search_interval=param_dict["local_search_interval"],
+            local_search_count=param_dict["local_search_count"],
+            local_search_steps=param_dict["local_search_steps"],
+            local_search_step_start=param_dict["local_search_step_start"],
+            local_search_step_end=param_dict["local_search_step_end"],
             random_seed=seed,
         )
 
@@ -166,6 +204,12 @@ def _evaluate_config_for_problem(args) -> ConfigResult:
         stagnation_generations=param_dict["stagnation_generations"],
         restart_fraction=param_dict["restart_fraction"],
         mutation_boost_factor=param_dict["mutation_boost_factor"],
+        enable_local_search=param_dict["enable_local_search"],
+        local_search_interval=param_dict["local_search_interval"],
+        local_search_count=param_dict["local_search_count"],
+        local_search_steps=param_dict["local_search_steps"],
+        local_search_step_start=param_dict["local_search_step_start"],
+        local_search_step_end=param_dict["local_search_step_end"],
         max_generations=max_generations,
         runs=runs,
         mean_best=float(best_values_arr.mean()),
@@ -202,6 +246,12 @@ def save_results_csv(results: List[ConfigResult], csv_path: str) -> None:
         "stagnation_generations",
         "restart_fraction",
         "mutation_boost_factor",
+        "enable_local_search",
+        "local_search_interval",
+        "local_search_count",
+        "local_search_steps",
+        "local_search_step_start",
+        "local_search_step_end",
         "max_generations",
         "runs",
         "mean_best",
@@ -224,6 +274,12 @@ def save_results_csv(results: List[ConfigResult], csv_path: str) -> None:
                 "stagnation_generations": r.stagnation_generations,
                 "restart_fraction": r.restart_fraction,
                 "mutation_boost_factor": r.mutation_boost_factor,
+                "enable_local_search": r.enable_local_search,
+                "local_search_interval": r.local_search_interval,
+                "local_search_count": r.local_search_count,
+                "local_search_steps": r.local_search_steps,
+                "local_search_step_start": r.local_search_step_start,
+                "local_search_step_end": r.local_search_step_end,
                 "max_generations": r.max_generations,
                 "runs": r.runs,
                 "mean_best": r.mean_best,
@@ -328,6 +384,12 @@ def main():
                 f"stag={cfg.stagnation_generations:3d}, "
                 f"restart_frac={cfg.restart_fraction:.2f}, "
                 f"boost={cfg.mutation_boost_factor:.2f}, "
+                f"LS={'on' if cfg.enable_local_search else 'off'}, "
+                f"LS_int={cfg.local_search_interval:2d}, "
+                f"LS_cnt={cfg.local_search_count:2d}, "
+                f"LS_steps={cfg.local_search_steps:2d}, "
+                f"LS_step_start={cfg.local_search_step_start:.3f}, "
+                f"LS_step_end={cfg.local_search_step_end:.3f}, "
                 f"gens={cfg.max_generations:4d} | "
                 f"mean_best={cfg.mean_best:.3e}, "
                 f"median_best={cfg.median_best:.3e}, "

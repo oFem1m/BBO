@@ -33,6 +33,13 @@ class BBOConfigModified:
     restart_fraction: float = 0.3
     mutation_boost_factor: float = 4.0
 
+    enable_local_search: bool = False
+    local_search_interval: int = 20
+    local_search_count: int = 2
+    local_search_steps: int = 20
+    local_search_step_start: float = 0.25
+    local_search_step_end: float = 0.02
+
     random_seed: Optional[int] = None
 
     def __post_init__(self):
@@ -47,6 +54,11 @@ class BBOConfigModified:
         assert self.stagnation_generations >= 1
         assert 0.0 < self.restart_fraction < 1.0
         assert self.mutation_boost_factor >= 1.0
+        if self.enable_local_search:
+            assert self.local_search_interval >= 1
+            assert self.local_search_count >= 1
+            assert self.local_search_steps >= 1
+            assert 0.0 < self.local_search_step_end <= self.local_search_step_start
 
 
 class ClassicBBO_Modified:
@@ -91,8 +103,12 @@ class ClassicBBO_Modified:
 
             X, fit = self._apply_elitism(X, fit, X_new, fit_new)
 
+            if self.cfg.enable_local_search and (gen + 1) % self.cfg.local_search_interval == 0:
+                X, fit = self._local_search(X, fit, gen)
+
             cur_idx = int(np.argmin(fit))
             cur_best_f = float(fit[cur_idx])
+
             if cur_best_f < best_f:
                 best_f = cur_best_f
                 best_x = X[cur_idx].copy()
@@ -129,6 +145,11 @@ class ClassicBBO_Modified:
         T = max(1, self.cfg.max_generations - 1)
         alpha = min(1.0, max(0.0, gen / T))
         return self.cfg.mutation_start + alpha * (self.cfg.mutation_end - self.cfg.mutation_start)
+
+    def _current_local_step(self, gen: int) -> float:
+        T = max(1, self.cfg.max_generations - 1)
+        alpha = min(1.0, max(0.0, gen / T))
+        return self.cfg.local_search_step_start + alpha * (self.cfg.local_search_step_end - self.cfg.local_search_step_start)
 
     def _migration_step(self, X: np.ndarray, fit: np.ndarray) -> np.ndarray:
         N, d = X.shape
@@ -171,6 +192,39 @@ class ClassicBBO_Modified:
         X_mut = X.copy()
         X_mut[mask] = noise[mask]
         return X_mut
+
+    def _local_search(self, X: np.ndarray, fit: np.ndarray, gen: int) -> Tuple[np.ndarray, np.ndarray]:
+        N, d = X.shape
+        k = min(self.cfg.local_search_count, N)
+        if k <= 0 or self.cfg.local_search_steps <= 0:
+            return X, fit
+
+        step_frac = self._current_local_step(gen)
+
+        idx_sorted = np.argsort(fit)
+        target_idx = idx_sorted[:k]
+
+        X_loc = X.copy()
+        fit_loc = fit.copy()
+
+        for idx in target_idx:
+            x = X_loc[idx].copy()
+            f = float(fit_loc[idx])
+
+            for _ in range(self.cfg.local_search_steps):
+                noise = self.rng.normal(loc=0.0, scale=1.0, size=d) * (step_frac * self.span)
+                cand = x + noise
+                cand = np.clip(cand, self.low, self.high)
+
+                f_cand = float(self._evaluate(cand.reshape(1, -1))[0])
+                if f_cand < f:
+                    x = cand
+                    f = f_cand
+
+            X_loc[idx] = x
+            fit_loc[idx] = f
+
+        return X_loc, fit_loc
 
     def _apply_elitism(
         self,
