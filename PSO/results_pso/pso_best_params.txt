@@ -1,0 +1,14 @@
+=== Лучшие конфигурации по задачам (по mean_best) ===
+Ackley_d10      | swarm= 80, c1=1.50, c2=1.50, vmax_frac=0.10, gens= 200 | mean_best=1.031e-08, median_best=7.018e-09, time=0.019 s
+Ackley_d2       | swarm= 50, c1=1.50, c2=1.50, vmax_frac=0.10, gens= 200 | mean_best=7.550e-15, median_best=5.773e-15, time=0.010 s
+Ackley_d30      | swarm= 80, c1=2.00, c2=1.50, vmax_frac=0.10, gens= 200 | mean_best=3.468e-01, median_best=3.103e-02, time=0.034 s
+Ackley_d50      | swarm= 80, c1=2.00, c2=1.50, vmax_frac=0.10, gens= 200 | mean_best=1.823e+00, median_best=1.862e+00, time=0.051 s
+Bukin6_d2       | swarm= 50, c1=1.50, c2=2.00, vmax_frac=0.10, gens= 200 | mean_best=9.007e-03, median_best=6.537e-03, time=0.009 s
+Rastrigin_d10   | swarm= 80, c1=2.50, c2=1.50, vmax_frac=0.20, gens= 200 | mean_best=3.953e+00, median_best=3.637e+00, time=0.013 s
+Rastrigin_d2    | swarm= 50, c1=2.50, c2=1.50, vmax_frac=0.20, gens= 200 | mean_best=0.000e+00, median_best=0.000e+00, time=0.006 s
+Rastrigin_d30   | swarm= 80, c1=2.00, c2=1.50, vmax_frac=0.10, gens= 200 | mean_best=3.882e+01, median_best=3.735e+01, time=0.028 s
+Rastrigin_d50   | swarm= 80, c1=1.50, c2=2.00, vmax_frac=0.10, gens= 200 | mean_best=8.718e+01, median_best=8.256e+01, time=0.043 s
+Sphere_d10      | swarm= 30, c1=1.50, c2=1.50, vmax_frac=0.30, gens= 200 | mean_best=2.910e-13, median_best=4.486e-14, time=0.008 s
+Sphere_d2       | swarm= 30, c1=1.50, c2=2.50, vmax_frac=0.30, gens= 200 | mean_best=8.214e-17, median_best=2.392e-18, time=0.005 s
+Sphere_d30      | swarm= 80, c1=2.00, c2=1.50, vmax_frac=0.10, gens= 200 | mean_best=3.698e-05, median_best=2.970e-05, time=0.020 s
+Sphere_d50      | swarm= 80, c1=2.00, c2=1.50, vmax_frac=0.10, gens= 200 | mean_best=1.838e-02, median_best=1.449e-02, time=0.032 s

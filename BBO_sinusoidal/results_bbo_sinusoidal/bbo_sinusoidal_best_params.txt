@@ -1,0 +1,14 @@
+=== Лучшие конфигурации по задачам (по mean_best) ===
+Ackley_d10      | pop= 80, mut=0.0200, elites= 2, gens= 200 | mean_best=1.611e+00, median_best=1.659e+00, time=0.308 s
+Ackley_d2       | pop= 80, mut=0.0200, elites= 1, gens= 200 | mean_best=6.153e-01, median_best=3.539e-01, time=0.159 s
+Ackley_d30      | pop= 80, mut=0.0100, elites= 1, gens= 200 | mean_best=3.548e+00, median_best=3.556e+00, time=0.894 s
+Ackley_d50      | pop= 80, mut=0.0100, elites= 2, gens= 200 | mean_best=4.927e+00, median_best=4.739e+00, time=1.390 s
+Bukin6_d2       | pop= 80, mut=0.0200, elites= 1, gens= 200 | mean_best=3.642e+00, median_best=3.693e+00, time=0.162 s
+Rastrigin_d10   | pop= 80, mut=0.0200, elites= 2, gens= 200 | mean_best=1.295e+00, median_best=1.035e+00, time=0.260 s
+Rastrigin_d2    | pop= 80, mut=0.0200, elites= 1, gens= 200 | mean_best=7.250e-02, median_best=2.727e-02, time=0.133 s
+Rastrigin_d30   | pop= 80, mut=0.0200, elites= 2, gens= 200 | mean_best=1.139e+01, median_best=1.142e+01, time=0.564 s
+Rastrigin_d50   | pop= 80, mut=0.0100, elites= 3, gens= 200 | mean_best=3.535e+01, median_best=3.650e+01, time=0.935 s
+Sphere_d10      | pop= 80, mut=0.0200, elites= 2, gens= 200 | mean_best=7.814e-03, median_best=7.485e-03, time=0.235 s
+Sphere_d2       | pop= 80, mut=0.0200, elites= 1, gens= 200 | mean_best=2.844e-04, median_best=9.673e-05, time=0.108 s
+Sphere_d30      | pop= 80, mut=0.0200, elites= 3, gens= 200 | mean_best=1.738e-01, median_best=1.760e-01, time=0.519 s
+Sphere_d50      | pop= 80, mut=0.0100, elites= 3, gens= 200 | mean_best=9.513e-01, median_best=8.880e-01, time=0.841 s
