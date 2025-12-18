@@ -37,8 +37,6 @@ class BBOConfig:
 
 
 class BBO_Sinusoidal:
-    """Алгоритм биогеографической оптимизации с синусоидальной миграцией."""
-
     def __init__(self, config: BBOConfig, objective: Callable[[np.ndarray], float]):
         self.cfg = config
         self.objective = objective

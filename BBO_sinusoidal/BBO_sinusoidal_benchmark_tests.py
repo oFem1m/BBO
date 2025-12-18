@@ -68,10 +68,6 @@ def _parse_problem_id(problem_id: str) -> Tuple[str, int]:
 
 
 def load_best_params_sinusoidal(path: str) -> Dict[Tuple[str, int], Dict[str, Any]]:
-    """
-    Читает bbo_sinusoidal_best_params.txt вида:
-    Rastrigin_d10   | pop= 80, mut=0.0200, elites= 2, gens= 200 | mean_best=...
-    """
     res: Dict[Tuple[str, int], Dict[str, Any]] = {}
     if not os.path.isfile(path):
         return res
@@ -115,12 +111,6 @@ def load_best_params_sinusoidal(path: str) -> Dict[Tuple[str, int], Dict[str, An
 
 
 def load_best_params_sinusoidal_modified(path: str) -> Dict[Tuple[str, int], Dict[str, Any]]:
-    """
-    Читает bbo_sinusoidal_modified_best_params.txt вида:
-    Rastrigin_d10   | pop=..., mut_start=..., mut_end=..., elites=.., stag=..,
-                      restart_frac=.., boost=.., LS=on/off, LS_int=.., LS_cnt=..,
-                      LS_steps=.., LS_step_start=.., LS_step_end=.., gens=... | ...
-    """
     res: Dict[Tuple[str, int], Dict[str, Any]] = {}
     if not os.path.isfile(path):
         return res
