@@ -1,10 +1,4 @@
 """
-Набор тестов и бенчмарков для сравнения 4 методов оптимизации:
-- Классический BBO на основе частичной иммиграции
-- BBO с синусоидальной миграцией
-- BBO со смешанной миграцией
-- Метод роя частиц PSO
-
 Цели тестов:
 - Сравнить точность (лучшее найденное значение)
 - Оценить скорость сходимости (поколение достижения целевой точности)
@@ -36,17 +30,16 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 
 from test_functions import sphere, rastrigin, ackley, bukin6
 
-# оригинальные BBO
+# оригинальные
 from BBO_classic.BBO_classic import BBOConfig as BBOConfigClassic, ClassicBBO
 from BBO_sinusoidal.BBO_sinusoidal import BBOConfig as BBOConfigSin, BBO_Sinusoidal
 from BBO_mixed.BBO_mixed import BBOConfig as BBOConfigMixed, BBO_Mixed
 
-# модифицированные BBO
+# модифицированные
 from BBO_classic.BBO_classic_modified import BBOConfigModified as BBOConfigClassicMod, ClassicBBO_Modified
 from BBO_sinusoidal.BBO_sinusoidal_modified import BBOConfigSinModified, BBO_Sinusoidal_Modified
 from BBO_mixed.BBO_mixed_modified import BBOConfigMixedModified, BBO_Mixed_Modified
 
-# PSO
 from PSO.PSO import PSOConfig, PSO
 
 
