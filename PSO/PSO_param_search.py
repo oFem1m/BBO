@@ -1,5 +1,5 @@
 """
-Поиск (грубых) оптимальных параметров для метода роя частиц (PSO)
+Поиск оптимальных параметров для метода роя частиц (PSO)
 на наборе тестовых функций.
 
 - перебираем сетку параметров (swarm_size, c1, c2, vmax_frac)
@@ -50,7 +50,6 @@ class Problem:
 
 
 def make_problems(fast: bool = False) -> List[Problem]:
-    """Формируем список задач (как в benchmark_tests.default_problems)."""
     problems: List[Problem] = []
 
     if fast:
@@ -73,16 +72,6 @@ def make_problems(fast: bool = False) -> List[Problem]:
 
 
 def get_param_grid(fast: bool = False):
-    """
-    Возвращает сетку параметров для перебора.
-
-    При fast=True — урезанная сетка для отладки.
-    В обычном режиме:
-      - swarm_size: 30, 50, 80
-      - c1: 1.5, 2.0, 2.5
-      - c2: 1.5, 2.0, 2.5
-      - vmax_frac: 0.1, 0.2, 0.3
-    """
     if fast:
         swarm_sizes = [30]
         c1_values = [1.5, 2.0]
@@ -115,11 +104,6 @@ class ConfigResult:
 
 
 def _evaluate_config_for_problem(args) -> ConfigResult:
-    """
-    Запуск PSO для одной задачи и одного набора параметров.
-
-    Отдельная функция нужна, чтобы её можно было передавать в ProcessPoolExecutor.
-    """
     (
         prob,
         max_generations,
@@ -270,9 +254,6 @@ def run_experiments_for_problem(
 
 
 def choose_best_configs(results: List[ConfigResult]) -> List[ConfigResult]:
-    """Для каждой задачи выбираем конфигурацию с минимальным mean_best.
-    При равенстве – берём более быструю (минимум mean_time_sec).
-    """
     best_by_problem: Dict[str, ConfigResult] = {}
     for res in results:
         key = res.problem_id

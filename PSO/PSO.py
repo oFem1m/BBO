@@ -1,7 +1,6 @@
 """
 Метод роя частиц PSO для задач минимизации
 
-Вариант gbest глобальная версия.
 Особенности реализации:
 - инерция w линейно уменьшается от w_start до w_end
 - когнитивная c1 и социальная c2 составляющие
@@ -38,8 +37,6 @@ class PSOConfig:
 
 
 class PSO:
-    """Метод роя частиц PSO, глобальная версия gbest, для минимизации."""
-
     def __init__(self, config: PSOConfig, objective: Callable[[np.ndarray], float]):
         self.cfg = config
         self.objective = objective
