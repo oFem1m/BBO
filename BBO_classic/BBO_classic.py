@@ -1,11 +1,8 @@
 """
-Классический алгоритм биогеографической оптимизации (BBO)
-на основе частичной иммиграции
+Классический алгоритм биогеографической оптимизации (BBO) на основе частичной иммиграции
 
 Миграция: частичная иммиграция, каждый признак может быть заменен независимо
 Скорости: ранговые линейные, lambda_k пропорциональна рангу (эмиграция), mu_k = 1 - lambda_k (иммиграция)
-Отбор донора: рулетка по вероятностям эмиграции (lambda)
-Мутация: с вероятностью p для каждого признака -> равномерная выборка в пределах [low, high]
 Элитарность: E лучших особей переносится без изменений
 """
 
@@ -37,8 +34,6 @@ class BBOConfig:
 
 
 class ClassicBBO:
-    """Classic BBO (partial immigration) for minimization problems."""
-
     def __init__(self, config: BBOConfig, objective: Callable[[np.ndarray], float]):
         self.cfg = config
         self.objective = objective
@@ -126,10 +121,7 @@ class ClassicBBO:
 
     @staticmethod
     def _rank_based_migration_rates(N: int) -> Tuple[np.ndarray, np.ndarray]:
-        """Линейная ранговая модель:
-        r = 1..N (худшие..лучшие).
-        λ_r = r/(N+1),  μ_r = 1 − λ_r = (N+1 − r)/(N+1).
-        """
+        # Линейная ранговая модель r = 1..N (худшие..лучшие).
         r = np.arange(1, N + 1, dtype=float)
         lambdas = r / (N + 1.0)
         mus = 1.0 - lambdas
