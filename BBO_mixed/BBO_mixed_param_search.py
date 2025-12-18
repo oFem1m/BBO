@@ -1,6 +1,5 @@
 """
-Поиск (грубых) оптимальных параметров для BBO со смешанной миграцией (BBO_Mixed)
-на наборе тестовых функций.
+Поиск оптимальных параметров для BBO со смешанной миграцией (BBO_Mixed) на наборе тестовых функций.
 
 - перебираем сетку параметров (pop_size, mutation_rate, elite_count, mix_alpha)
 - для каждого набора параметров и каждой тестовой задачи запускаем алгоритм несколько раз с разными seed
@@ -49,7 +48,6 @@ class Problem:
 
 
 def make_problems(fast: bool = False) -> List[Problem]:
-    """Формируем список задач (как в benchmark_tests.default_problems)."""
     problems: List[Problem] = []
 
     if fast:
@@ -72,21 +70,6 @@ def make_problems(fast: bool = False) -> List[Problem]:
 
 
 def get_param_grid(fast: bool = False):
-    """
-    Возвращает сетку параметров для перебора.
-
-    При fast=True сетка урезана для отладки:
-      - только один pop_size
-      - 2 значения mutation_rate
-      - 2 значения elite_count
-      - 3 значения mix_alpha
-
-    В обычном режиме:
-      - 3 размера популяции (30, 50, 80)
-      - 4 скорости мутации
-      - 3 значения числа элит
-      - 5 значений mix_alpha от чисто синусоидальной (0.0) до чисто линейной (1.0)
-    """
     if fast:
         pop_sizes = [30]
         mutation_rates = [0.005, 0.01]
@@ -119,11 +102,6 @@ class ConfigResult:
 
 
 def _evaluate_config_for_problem(args) -> ConfigResult:
-    """
-    Запуск BBO_Mixed для одной задачи и одного набора параметров.
-
-    Отдельная функция нужна, чтобы её можно было передавать в ProcessPoolExecutor.
-    """
     (
         prob,
         max_generations,
@@ -277,9 +255,6 @@ def run_experiments_for_problem(
 
 
 def choose_best_configs(results: List[ConfigResult]) -> List[ConfigResult]:
-    """Для каждой задачи выбираем конфигурацию с минимальным mean_best.
-    При равенстве – берём более быструю (минимум mean_time_sec).
-    """
     best_by_problem: Dict[str, ConfigResult] = {}
     for res in results:
         key = res.problem_id

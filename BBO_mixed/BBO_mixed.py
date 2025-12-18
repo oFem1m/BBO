@@ -38,8 +38,6 @@ class BBOConfig:
 
 
 class BBO_Mixed:
-    """BBO со смешанной миграцией. Частичная иммиграция, рулеточный отбор донора, элитарность."""
-
     def __init__(self, config: BBOConfig, objective: Callable[[np.ndarray], float]):
         self.cfg = config
         self.objective = objective

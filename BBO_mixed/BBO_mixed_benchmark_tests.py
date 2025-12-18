@@ -100,7 +100,6 @@ def load_best_params_mixed(path: str) -> Dict[Tuple[str, int], Dict[str, Any]]:
                 pop = int(vals.get("pop"))
                 mut = float(vals.get("mut"))
                 elites = int(vals.get("elites"))
-                # поддерживаем и alpha, и mix_alpha на всякий случай
                 alpha_str = vals.get("mix_alpha", vals.get("alpha"))
                 mix_alpha = float(alpha_str)
             except Exception:
