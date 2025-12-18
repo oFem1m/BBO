@@ -1,23 +1,3 @@
-"""
-Визуализация сходимости методов BBO/PSO на тестовых функциях в виде GIF.
-
-Для выбранной размерности d (2, 10, 30, 50) строятся GIF-анимации
-для методов:
-  - classic        (ClassicBBO)
-  - classic_mod    (ClassicBBO_Modified)
-  - sinusoidal     (BBO_Sinusoidal)
-  - sinusoidal_mod (BBO_Sinusoidal_Modified)
-  - mixed          (BBO_Mixed)
-  - mixed_mod      (BBO_Mixed_Modified)
-  - pso            (PSO)
-
-и функций:
-  - Sphere
-  - Rastrigin
-  - Ackley
-  - Bukin6 (только для d = 2)
-"""
-
 from __future__ import annotations
 
 import argparse
